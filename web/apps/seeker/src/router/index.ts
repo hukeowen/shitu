@@ -7,7 +7,7 @@ import { useGuideStore } from '@/stores/guide'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', name: 'home', component: () => import('@/views/HomeView.vue'), meta: { tabbar: true, title: '仕兔求职' } },
+    { path: '/', name: 'home', component: () => import('@/views/HomeView.vue'), meta: { tabbar: true, title: '蓝职通求职' } },
     {
       // 前端兜底：正常情况下 /r/{code} 由后端处理（记访问、写 7 天 Cookie、302 回 /?ch=）
       path: '/r/:code',
@@ -94,7 +94,7 @@ router.beforeEach(async (to, from) => {
 })
 
 router.afterEach((to) => {
-  document.title = to.meta.title ?? '仕兔求职'
+  document.title = to.meta.title ?? '蓝职通求职'
 })
 
 export default router

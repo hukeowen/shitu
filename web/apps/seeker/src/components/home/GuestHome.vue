@@ -52,7 +52,7 @@ function onTap(key?: string) {
 <template>
   <div class="guest">
     <header class="home-head">
-      <div class="home-brand"><BrandMark :size="24" /><span>仕兔</span></div>
+      <div class="home-brand"><BrandMark :size="24" /><span>蓝职通</span></div>
       <h1>你好，访客</h1>
       <p class="home-sub">不用先登录，答完题就能看看有哪些活</p>
       <div class="home-tags">
@@ -66,7 +66,7 @@ function onTap(key?: string) {
       <button v-if="channel.inviter" type="button" class="tipbar inviter" @click="startMatch">
         <div class="avatar">{{ channel.inviter.slice(0, 1) }}</div>
         <div class="flex1">
-          <div class="tipbar-t">{{ channel.inviter }} 邀请你加入仕兔</div>
+          <div class="tipbar-t">{{ channel.inviter }} 邀请你加入蓝职通</div>
           <div class="tipbar-d">注册后由该公司专属顾问 24 小时内跟进</div>
         </div>
         <IconChevronRight :size="20" class="chev" />

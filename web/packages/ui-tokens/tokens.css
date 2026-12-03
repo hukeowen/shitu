@@ -1,4 +1,4 @@
-/* 仕兔设计变量（信任蓝）。取值以 .atw/spec/frontend/design-system.md 为准，四个端都从这里取值。
+/* 蓝职通设计变量（信任蓝）。取值以 .atw/spec/frontend/design-system.md 为准，四个端都从这里取值。
  * 随端不同的几项（页面标题和正文字号、卡片和控件圆角、控件高度、页面间距）
  * 定义在 vant-theme.css（手机）和 element-theme.css（后台）里。 */
 :root {

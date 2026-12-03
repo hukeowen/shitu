@@ -13,7 +13,7 @@ const points = ['真实岗位', '薪资公示', '在岗保障']
   <div class="splash">
     <div class="main">
       <BrandMark :size="64" />
-      <div class="name">仕兔找活儿</div>
+      <div class="name">蓝职通找活儿</div>
       <p class="slogan">先了解你，再给你岗位。<br />不匹配，无岗位，无报名。</p>
       <ul class="points">
         <li v-for="p in points" :key="p"><IconCheck :size="16" />{{ p }}</li>
@@ -24,7 +24,7 @@ const points = ['真实岗位', '薪资公示', '在岗保障']
         <div class="avatar">{{ channel.inviter.slice(0, 1) }}</div>
         <div class="flex1">
           <b>来自「{{ channel.inviter }}」专属通道</b>
-          <span>{{ channel.inviter }} 邀请你加入仕兔</span>
+          <span>{{ channel.inviter }} 邀请你加入蓝职通</span>
         </div>
       </div>
     </transition>

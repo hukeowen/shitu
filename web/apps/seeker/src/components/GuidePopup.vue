@@ -28,7 +28,7 @@ function login() {
     <div class="hd">
       <IconSparkles :size="32" />
       <h3>先答题，看看有哪些活</h3>
-      <p>仕兔没有岗位列表。先答 7 道题，不用登录就能看看有哪些活；满意再用手机号登录报名。</p>
+      <p>蓝职通没有岗位列表。先答 7 道题，不用登录就能看看有哪些活；满意再用手机号登录报名。</p>
     </div>
     <div v-if="channel.inviter" class="via">
       <div class="avatar">{{ channel.inviter.slice(0, 1) }}</div>

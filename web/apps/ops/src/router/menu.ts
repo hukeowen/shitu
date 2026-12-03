@@ -45,7 +45,7 @@ export interface MenuGroup {
   items: MenuItem[]
 }
 
-export const APP_TITLE = '仕兔运营中台'
+export const APP_TITLE = '蓝职通运营中台'
 
 /** 待办 / 公司 / 岗位 / 合同接口的角色（后端 OpsTenantController：SUPER、OPERATOR） */
 export const PENDING_ROLES: OpsRole[] = ['SUPER', 'OPERATOR']

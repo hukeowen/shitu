@@ -52,7 +52,7 @@ async function save() {
     } else {
       const a = document.createElement('a')
       a.href = poster
-      a.download = `仕兔专属码-${memberName.value || item.value?.code}.png`
+      a.download = `蓝职通专属码-${memberName.value || item.value?.code}.png`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
@@ -92,9 +92,9 @@ function back() {
     <template v-else>
       <div class="pad stack">
         <section class="acard poster">
-          <div class="brand"><BrandMark :size="24" /><span>仕兔</span></div>
+          <div class="brand"><BrandMark :size="24" /><span>蓝职通</span></div>
           <h2 class="p-co">{{ companyName }}</h2>
-          <p class="p-who">驻场老师 {{ memberName }} 邀请你加入仕兔</p>
+          <p class="p-who">驻场老师 {{ memberName }} 邀请你加入蓝职通</p>
           <div class="qr-box">
             <img :src="qr" alt="专属二维码" class="qr" />
             <span v-if="item.status === 'DISABLED'" class="disabled">已停用</span>

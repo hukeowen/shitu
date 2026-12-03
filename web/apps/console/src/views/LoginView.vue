@@ -156,7 +156,7 @@ async function submit() {
       </el-form>
 
       <div class="tip">
-        <span>登录即表示同意《仕兔平台企业服务协议》</span>
+        <span>登录即表示同意《蓝职通平台企业服务协议》</span>
         <span>成员账号由老板在「组织与权限」中添加</span>
       </div>
     </div>

@@ -261,14 +261,14 @@ const progress = computed(() => {
     <template v-if="profile">
       <header class="home-head">
         <div class="home-brand">
-          <BrandMark :size="24" /><span class="flex1">仕兔</span>
+          <BrandMark :size="24" /><span class="flex1">蓝职通</span>
           <button type="button" class="bell" aria-label="消息中心" @click="router.push('/messages')">
             <IconBell :size="22" />
             <i v-if="inbox.unread > 0" class="badge">{{ inbox.unread > 99 ? '99+' : inbox.unread }}</i>
           </button>
         </div>
         <h1>{{ displayName }}</h1>
-        <p class="home-sub">{{ company ? `${company} 为你服务` : '欢迎使用仕兔求职' }}</p>
+        <p class="home-sub">{{ company ? `${company} 为你服务` : '欢迎使用蓝职通求职' }}</p>
         <div class="home-tags">
           <span class="status-tag" :class="STATUS_TONE[profile.status]"><i class="dot"></i>{{ label('UserStatus', profile.status) }}</span>
           <span class="status-tag ell">{{ identityText }}</span>

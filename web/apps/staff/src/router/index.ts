@@ -48,7 +48,7 @@ router.beforeEach(async (to) => {
 })
 
 router.afterEach((to) => {
-  document.title = to.meta.title ?? '仕兔驻场'
+  document.title = to.meta.title ?? '蓝职通驻场'
 })
 
 export default router

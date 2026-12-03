@@ -59,7 +59,7 @@ export interface MenuGroup {
   items: MenuItem[]
 }
 
-export const APP_TITLE = '仕兔劳务工作台'
+export const APP_TITLE = '蓝职通劳务工作台'
 
 export const MENU: MenuGroup[] = [
   {

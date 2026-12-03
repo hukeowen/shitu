@@ -207,7 +207,7 @@ async function onLogout() {
       <van-button block plain type="danger" :loading="loggingOut" loading-text="退出登录" @click="onLogout">退出登录</van-button>
 
       <p class="foot">
-        <template v-if="profile">用户 ID {{ profile.userId }} · </template>仕兔 V1.0.0<br />平台仅提供匹配服务，不直接雇佣
+        <template v-if="profile">用户 ID {{ profile.userId }} · </template>蓝职通 V1.0.0<br />平台仅提供匹配服务，不直接雇佣
       </p>
     </div>
   </div>

@@ -76,10 +76,10 @@ async function submit() {
 function openDoc(kind: 'user' | 'privacy') {
   // TODO: 协议正文由法务提供后改为独立页面
   void showDialog({
-    title: kind === 'user' ? '仕兔用户协议' : '隐私政策',
+    title: kind === 'user' ? '蓝职通用户协议' : '隐私政策',
     message:
       kind === 'user'
-        ? '仕兔为求职者与劳务公司提供岗位匹配服务，平台不直接雇佣。完整协议以平台正式发布的版本为准。'
+        ? '蓝职通为求职者与劳务公司提供岗位匹配服务，平台不直接雇佣。完整协议以平台正式发布的版本为准。'
         : '我们仅为提供匹配服务收集你的手机号等必要信息，敏感信息加密存储。完整隐私政策以平台正式发布的版本为准。',
     confirmButtonText: '我知道了',
   })
@@ -90,7 +90,7 @@ function openDoc(kind: 'user' | 'privacy') {
   <div class="login">
     <AppBar title="登录 / 注册" />
     <div class="body">
-      <div class="brand"><BrandMark :size="48" /><span>仕兔</span></div>
+      <div class="brand"><BrandMark :size="48" /><span>蓝职通</span></div>
       <p class="slogan">找工作，先问问薪资。<br />回答几个问题，马上看到适合你的岗位</p>
 
       <h1>{{ fromOld ? '用旧手机号登录' : '手机号登录 / 注册' }}</h1>
@@ -144,7 +144,7 @@ function openDoc(kind: 'user' | 'privacy') {
       <div class="agree">
         <van-checkbox v-model="agreed" shape="square" icon-size="18px" aria-label="同意用户协议和隐私政策" />
         <span>
-          我已阅读并同意<a href="#" @click.prevent="openDoc('user')">《仕兔用户协议》</a><a href="#" @click.prevent="openDoc('privacy')">《隐私政策》</a>，理解平台仅提供匹配服务、不直接雇佣。
+          我已阅读并同意<a href="#" @click.prevent="openDoc('user')">《蓝职通用户协议》</a><a href="#" @click.prevent="openDoc('privacy')">《隐私政策》</a>，理解平台仅提供匹配服务、不直接雇佣。
         </span>
       </div>
 

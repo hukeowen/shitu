@@ -154,7 +154,7 @@ onMounted(() => {
           <p v-if="formError" class="form-err" :class="{ 'form-err--warn': formWarn }" role="alert">{{ formError }}</p>
           <el-button type="primary" native-type="submit" size="large" class="btn" :loading="submitting">登录</el-button>
         </el-form>
-        <p class="tip">仕兔平台运营中台 · 仅限内网访问</p>
+        <p class="tip">蓝职通平台运营中台 · 仅限内网访问</p>
       </template>
 
       <template v-else>

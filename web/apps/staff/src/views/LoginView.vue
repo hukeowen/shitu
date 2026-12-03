@@ -77,7 +77,7 @@ async function submit() {
 <template>
   <div class="login">
     <div class="body">
-      <div class="brand"><BrandMark :size="48" /><span>仕兔</span><span class="status-tag status-tag--info">驻场端</span></div>
+      <div class="brand"><BrandMark :size="48" /><span>蓝职通</span><span class="status-tag status-tag--info">驻场端</span></div>
       <p class="slogan">报名跟进、到厂确认、确权签约，一部手机搞定</p>
 
       <h1>成员登录</h1>

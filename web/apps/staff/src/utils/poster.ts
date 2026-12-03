@@ -1,3 +1,4 @@
+import { brandMarkUrl } from '@shitu/ui-icons'
 /** 合成专属码海报（保存图片用）：信任蓝品牌标 + 白底二维码卡 + 成员 / 公司信息；二维码码点保持黑白（见 utils/qr.ts） */
 export interface PosterInput {
   qrDataUrl: string
@@ -66,23 +67,6 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): str
   return t + '…'
 }
 
-/** 品牌标：和 @shitu/ui-icons 的 BrandMark 同一造型（24 格的方块 + 拱形 + 短横），按 size 缩放 */
-function drawBrandMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, t: ReturnType<typeof tokens>) {
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.scale(size / 24, size / 24)
-  ctx.fillStyle = t.primary
-  roundRect(ctx, 1, 1, 22, 22, 6)
-  ctx.fill()
-  ctx.strokeStyle = t.onPrimary
-  ctx.lineWidth = 2
-  ctx.lineCap = 'round'
-  ctx.stroke(new Path2D('M8 17V9.5C8 7.8 9.3 6.5 11 6.5s3 1.3 3 3V17'))
-  ctx.globalAlpha = 0.8
-  ctx.stroke(new Path2D('M14 12h3'))
-  ctx.restore()
-}
-
 export async function composePoster({ qrDataUrl, name, company }: PosterInput): Promise<string> {
   const W = POSTER.width
   const H = POSTER.height
@@ -96,15 +80,17 @@ export async function composePoster({ qrDataUrl, name, company }: PosterInput): 
   ctx.fillStyle = t.page
   ctx.fillRect(0, 0, W, H)
 
-  // 头部：品牌标 + 「仕兔」+ 一句话
+  // 头部：品牌标 + 「蓝职通」+ 一句话
   ctx.textBaseline = 'top'
-  drawBrandMark(ctx, POSTER.brand.x, POSTER.brand.y, POSTER.brand.size, t)
+  // 品牌标用的就是 BrandMark 那张图
+  const mark = await loadImage(brandMarkUrl)
+  ctx.drawImage(mark, POSTER.brand.x, POSTER.brand.y, POSTER.brand.size, POSTER.brand.size)
   ctx.fillStyle = t.text1
   ctx.font = `600 56px ${t.font}`
-  ctx.fillText('仕兔', 150, 76)
+  ctx.fillText('蓝职通', 150, 76)
   ctx.fillStyle = t.primaryText
   ctx.font = `600 30px ${t.font}`
-  ctx.fillText('找活儿', 280, 98)
+  ctx.fillText('找活儿', 336, 98)
   ctx.fillStyle = t.text2
   ctx.font = `28px ${t.font}`
   ctx.fillText('先了解你，再给你岗位 · 真实岗位 · 薪资公示', 60, 180)
@@ -127,7 +113,7 @@ export async function composePoster({ qrDataUrl, name, company }: PosterInput): 
   ctx.fillText(fitText(ctx, company, cardW - 80), W / 2, cardY + 48)
   ctx.fillStyle = t.text3
   ctx.font = `28px ${t.font}`
-  ctx.fillText(fitText(ctx, `驻场老师 ${name} 邀请你加入仕兔`, cardW - 80), W / 2, cardY + 104)
+  ctx.fillText(fitText(ctx, `驻场老师 ${name} 邀请你加入蓝职通`, cardW - 80), W / 2, cardY + 104)
 
   // 二维码四周都是卡片白底：上下离文字 ≥ 48px、左右 105px，加上码自带的 1 模块白边，静区超过 4 个模块；码点上不压任何品牌元素。
   const qr = await loadImage(qrDataUrl)

@@ -6,7 +6,7 @@ export const SCOPES = {
   staff: ['web/apps/staff/src', 'web/apps/staff/index.html'],
   console: ['web/apps/console/src', 'web/apps/console/index.html'],
   ops: ['web/apps/ops/src', 'web/apps/ops/index.html'],
-  packages: ['web/packages/ui-tokens', 'web/packages/ui-mobile/src', 'web/packages/ui-icons/src', 'web/packages/ui-icons/public/favicon.svg'],
+  packages: ['web/packages/ui-tokens', 'web/packages/ui-mobile/src', 'web/packages/ui-icons/src'],
 }
 
 export const SOURCE_EXTENSIONS = ['.vue', '.css', '.scss', '.ts', '.html', '.svg']
@@ -34,10 +34,7 @@ export const LEGACY_TOKENS = [
  * 写死颜色白名单：确实需要真实色值的地方在这里登记，一行一个文件里的一个色值。
  * 例：{ file: 'web/apps/staff/src/utils/qr.ts', value: '#000000', reason: '二维码码点保持黑白，保证能扫' }
  */
-const FAVICON = 'web/packages/ui-icons/public/favicon.svg'
 export const COLOR_ALLOWLIST = [
-  { file: FAVICON, value: '#2B6BFF', reason: 'favicon 是独立文件，读不到设计变量；对应 --primary' },
-  { file: FAVICON, value: '#FFFFFF', reason: 'favicon 是独立文件，读不到设计变量；对应 --text-on-primary' },
   { file: 'web/apps/staff/src/utils/qr.ts', value: '#000000', reason: '二维码码点保持黑白，保证能扫（qrcode 库画在 canvas 上，读不到设计变量）；驻场的签署码和专属码都从这里取' },
   { file: 'web/apps/staff/src/utils/qr.ts', value: '#FFFFFF', reason: '二维码底色保持白色，保证能扫' },
   { file: 'web/apps/console/src/utils/qr.ts', value: '#000000', reason: '渠道码、签署码的码点保持黑白，保证能扫（qrcode 库画在 canvas 上，读不到设计变量）' },

@@ -134,7 +134,7 @@ async function onLogout() {
       </template>
 
       <van-button block plain type="danger" :loading="loggingOut" loading-text="退出登录" @click="onLogout">退出登录</van-button>
-      <p class="foot">仕兔驻场 V1.0.0</p>
+      <p class="foot">蓝职通驻场 V1.0.0</p>
     </div>
   </div>
 </template>

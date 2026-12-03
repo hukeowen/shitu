@@ -639,8 +639,9 @@ const posterCheck = `(async () => { const { POSTER } = await import('/src/utils/
   let wrong = 0
   for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) { const v = px(Math.floor(QX + (col + 1.5) * cell), Math.floor(QY + (r + 1.5) * cell))[0] === 0; if (v !== !!mod.data[r * n + col]) wrong++ }
   if (wrong) return '海报上的码点和专属链接 ' + url + ' 对不上：' + wrong + ' 个模块不同'
-  const brand = px(POSTER.brand.x + POSTER.brand.size / 6, POSTER.brand.y + POSTER.brand.size * 5 / 6), want = ${tokenColor('--primary')}
-  return want === 'rgb(' + brand[0] + ', ' + brand[1] + ', ' + brand[2] + ')' ? '' : '海报品牌标不是主色：' + brand.slice(0, 3).join(',') })()`
+  // 品牌标现在是品牌方给的标志图（不是主色方块），只查这块区域确实画了东西
+  const brand = px(POSTER.brand.x + POSTER.brand.size / 2, POSTER.brand.y + POSTER.brand.size / 2)
+  return brand[3] > 0 ? '' : '海报上没有画出品牌标' })()`
 const codeReal = (await get(CODE_API, await tenantSession(MEMBERS.site))).data
 // 消息：未读的左边是主色圆点、标题 500 字重；已读的圆点透明、标题常规
 const msgDot = `(() => { const u = document.querySelector('#app .msg.unread'); if (!u) return '没有未读消息'
