@@ -175,8 +175,13 @@ public class ReportService {
                         + "WHERE NOT EXISTS (SELECT 1 FROM match_session s WHERE s.user_id = m.user_id AND s.started_at >= ?) GROUP BY m.max_seq",
                 rs -> { left.put(rs.getInt(1), rs.getLong(2)); }, Date.valueOf(from), Date.valueOf(from));
         List<Map<String, Object>> rows = new java.util.ArrayList<>();
-        jdbc.query("SELECT q.seq, q.stem FROM quiz_question q JOIN quiz_version v ON v.version_id = q.version_id "
-                + "WHERE v.status = 'ACTIVE' ORDER BY q.seq", rs -> {
+        // 题库 v3（D-65）一页一道大题：埋点的 seq 是大题号，这里每道大题只列一行（取第一小题的题干）
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        jdbc.query("SELECT CASE WHEN q.group_no > 0 THEN q.group_no ELSE q.seq END, q.stem FROM quiz_question q "
+                + "JOIN quiz_version v ON v.version_id = q.version_id WHERE v.status = 'ACTIVE' ORDER BY q.seq", rs -> {
+            if (!seen.add(rs.getInt(1))) {
+                return;
+            }
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("seq", rs.getInt(1));
             r.put("stem", rs.getString(2));
@@ -187,7 +192,7 @@ public class ReportService {
         return rows;
     }
 
-    /** 记录「进到第 seq 题」；失败不影响答题。 */
+    /** 记录「进到第 seq 题」（题库 v3 起 seq 是大题号 groupNo）；失败不影响答题。 */
     public void quizStep(String userId, int seq) {
         if (seq < 1 || seq > 50) {
             return;

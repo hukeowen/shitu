@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { errorMessage, opsApi, type EngineVersion } from '@shitu/api-client'
-import { IconInbox, IconPlus, IconTriangleExclamationPoint } from '@shitu/ui-icons'
+import { IconInbox, IconInfo, IconPlus, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import StatusTag from '@/components/StatusTag.vue'
 import { confirmInBox, isBlocked, isNetwork } from '@/composables/boxSubmit'
 import { confirmAction } from '@/composables/useRemark'
@@ -127,7 +127,8 @@ async function save(): Promise<boolean> {
     // 先复位提交中再弹提示
     saving.value = false
     ElMessage.error(errorMessage(e, '保存失败'))
-    if (isBlocked(e)) saveWhy.value = `暂时不能保存草稿：${errorMessage(e)}`
+    // 后端的校验文案原样留在操作条上
+    if (isBlocked(e)) saveWhy.value = errorMessage(e)
     return false
   } finally {
     saving.value = false
@@ -230,9 +231,6 @@ function addTier(list: { [k: string]: number | null }[], key: string, template: 
   const prev = list.length >= 2 ? list[list.length - 2][key] : null
   list.splice(Math.max(0, list.length - 1), 0, { ...template, [key]: (prev ?? 0) + 10 })
 }
-function addDistance() {
-  if (form.value) addTier(form.value.distanceScore as never, 'maxKm', { maxKm: null, score: 50 })
-}
 function addDecay() {
   if (form.value) addTier(form.value.decay as never, 'maxDays', { maxDays: null, factor: 0.5 })
 }
@@ -276,7 +274,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
     <div class="page-hd">
       <div>
         <h2>匹配引擎参数</h2>
-        <p>软打分因子权重、距离分档、挂岗衰减、诚信 / 处罚 / 名额系数、展示阈值与同公司上限 · 版本化：草稿 → 发布（仅超管），可回滚</p>
+        <p>六项打分的满分、展示线与三档匹配度、每个项目最多几个、运营微调分值，以及只用于停推的岗位权重 · 版本化：草稿 → 发布（仅超管），可回滚</p>
       </div>
       <div class="spacer" />
       <el-button :type="current?.status === 'DRAFT' ? 'default' : 'primary'" :loading="acting && !current" @click="createDraft">{{ draft ? '继续编辑草稿' : '新建草稿' }}</el-button>
@@ -372,17 +370,27 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             </div>
           </div>
 
+          <div v-if="form.legacy" class="notice-bar notice-bar--warn gap">
+            <IconTriangleExclamationPoint :size="16" class="notice-bar-i" />
+            <span>
+              <b>这是打分规则改版前的版本。</b>六项权重当时的含义是 工种 / 薪资 / 地域距离 / 班次 / 住宿 / 经验，下面按存储位置对应显示为
+              工种 / 工资 / 通勤 / 班次体力 / 住宿 / 到岗；三档分界、每个项目最多几个、运营微调当时没有，显示的是系统默认值。
+              {{ readonly ? '回滚到它会按现在的含义使用这些数字，回滚前请先确认。' : '保存后按现在的含义存。' }}
+            </span>
+          </div>
+
           <fieldset class="fs" :disabled="readonly">
-            <!-- 因子权重 -->
+            <!-- 六项打分满分 -->
             <div class="card sec">
               <div class="card__hd">
-                <h3>软打分因子权重</h3>
+                <h3>六项打分的满分</h3>
                 <span class="sum" :class="sum === 100 ? 'ok' : 'bad'">合计 <b>{{ sum }}</b> / 100</span>
               </div>
               <div class="card__bd">
+                <p class="t-xs sec-desc">每个候选岗位按这六项打分，加起来是匹配分（满分 100），再加减下面的运营微调。这里填每一项最多能得几分，六项之和必须是 100。</p>
                 <div class="factors">
                   <div v-for="f in FACTORS" :key="f.key" class="factor">
-                    <label>{{ f.label }}</label>
+                    <label>{{ f.label }}<small v-if="form.legacy">原 {{ f.legacyLabel }}</small></label>
                     <el-input-number v-model="form.factorWeights[f.key]" :min="0" :max="100" :step="1" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" />
                   </div>
                 </div>
@@ -393,29 +401,56 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
                 <div class="chart-legend wlegend">
                   <span v-for="(f, k) in FACTORS" :key="f.key"><i :class="`c${k}`" />{{ f.label }}</span>
                 </div>
+                <dl class="fdesc">
+                  <div v-for="f in FACTORS" :key="f.key"><dt>{{ f.label }}</dt><dd>{{ f.desc }}</dd></div>
+                </dl>
               </div>
             </div>
 
-            <div class="grid g-2">
-              <!-- 距离分档 -->
-              <div class="card sec">
-                <div class="card__hd"><h3>距离得分分档</h3><el-button v-if="!readonly" size="small" link type="primary" @click="addDistance">+ 添加一档</el-button></div>
-                <div class="card__bd">
-                  <table class="tiers">
-                    <thead><tr><th>距离 ≤ (km)</th><th>得分 0–100</th><th /></tr></thead>
-                    <tbody>
-                      <tr v-for="(t, i) in form.distanceScore" :key="i">
-                        <td>
-                          <span v-if="i === form.distanceScore.length - 1" class="above">以上（不限）</span>
-                          <el-input-number v-else :model-value="t.maxKm ?? undefined" @update:model-value="(v: number | undefined) => (t.maxKm = v ?? null)" :min="1" :step="5" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" />
-                        </td>
-                        <td><el-input-number v-model="t.score" :min="0" :max="100" :step="5" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></td>
-                        <td><el-button v-if="!readonly && form.distanceScore.length > 1" link size="small" type="danger" @click="form.distanceScore.splice(i, 1)">删除</el-button></td>
-                      </tr>
-                    </tbody>
-                  </table>
+            <!-- 展示线、三档、条数 -->
+            <div class="card sec">
+              <div class="card__hd"><h3>展示线与三档匹配度</h3></div>
+              <div class="card__bd">
+                <div class="fields">
+                  <label>展示线（匹配分 ≥）<el-input-number v-model="form.displayThreshold" :min="0" :max="100" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label>
+                  <label>匹配度较高（≥）<el-input-number v-model="form.levelHigh" :min="1" :max="100" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label>
+                  <label>匹配度中等（≥）<el-input-number v-model="form.levelMedium" :min="0" :max="99" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label>
+                </div>
+                <p class="t-xs sec-desc">匹配分低于展示线的岗位不展示给求职者；一个达到展示线的都没有时，私域求职者转给人才经纪人，公域提示调整条件重新匹配。求职者看不到分数，只看到三档：达到「较高」线显示匹配度较高，达到「中等」线显示匹配度中等，其余显示匹配度一般（当前：≥ {{ form.levelHigh }} 较高，{{ form.levelMedium }}–{{ form.levelHigh - 1 }} 中等，&lt; {{ form.levelMedium }} 一般）。公司后台和中台仍显示分数。</p>
+                <div class="fields">
+                  <label>结果条数（1–20）<el-input-number v-model="form.resultCount" :min="1" :max="20" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label>
+                  <label>每个项目最多几个（1–20）<el-input-number v-model="form.maxPerProject" :min="1" :max="20" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label>
+                  <label>公域同公司上限（≤ 结果条数）<el-input-number v-model="form.maxPerCompanyPublic" :min="1" :max="form.resultCount" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label>
+                </div>
+                <p class="t-xs sec-desc">按匹配分从高到低取前几个展示。同一家公司的同一个项目最多出现「每个项目最多几个」个岗位，避免结果被一个项目占满；公域匹配时同一家公司最多出现「公域同公司上限」个。</p>
+              </div>
+            </div>
+
+            <!-- 运营微调 -->
+            <div class="card sec">
+              <div class="card__hd"><h3>运营微调</h3><span class="t-xs">加减分合计不超过 ± {{ form.adjust.maxTotal }} 分</span></div>
+              <div class="card__bd">
+                <p class="t-xs sec-desc">在六项打分之外的小幅加减分，用来照顾急招、长挂岗位和诚信好的公司。各项加起来超过总分上限时按上限算，不能压过求职者自己的偏好分；每一项最多 5 分。</p>
+                <div class="adj">
+                  <div class="adj-row"><span class="adj-k">微调总分上限</span><label>± <el-input-number v-model="form.adjust.maxTotal" :min="0" :max="5" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 分（0–5）</label></div>
+                  <div class="adj-row"><span class="adj-k">急招（剩余名额少）</span><label>剩余名额 1 到 <el-input-number v-model="form.adjust.lowQuotaMax" :min="0" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 个</label><label>加 <el-input-number v-model="form.adjust.lowQuotaBonus" :min="0" :max="5" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 分</label></div>
+                  <div class="adj-row"><span class="adj-k">长挂岗位</span><label>挂岗超过 <el-input-number v-model="form.adjust.longPostDays" :min="0" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 天</label><label>加 <el-input-number v-model="form.adjust.longPostBonus" :min="0" :max="5" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 分</label></div>
+                  <div class="adj-row"><span class="adj-k">公司诚信分高</span><label>诚信分 ≥ <el-input-number v-model="form.adjust.highCreditMin" :min="0" :max="100" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label><label>加 <el-input-number v-model="form.adjust.highCreditBonus" :min="0" :max="5" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 分</label></div>
+                  <div class="adj-row"><span class="adj-k">公司诚信分低</span><label>诚信分 &lt; <el-input-number v-model="form.adjust.lowCreditBelow" :min="0" :max="100" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label><label>减 <el-input-number v-model="form.adjust.lowCreditPenalty" :min="0" :max="5" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 分</label></div>
+                  <div class="adj-row"><span class="adj-k">公司诚信分过低</span><label>诚信分 &lt; <el-input-number v-model="form.adjust.creditBlockBelow" :min="0" :max="100" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label><span class="adj-t">该公司的岗位不进推荐</span></div>
+                  <div class="adj-row"><span class="adj-k">岗位没有投诉</span><label>核实属实的投诉 0 次</label><label>加 <el-input-number v-model="form.adjust.noComplaintBonus" :min="0" :max="5" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 分</label></div>
+                  <div class="adj-row"><span class="adj-k">岗位有投诉</span><label>核实属实的投诉 1 次以上、还没到下面的次数</label><label>减 <el-input-number v-model="form.adjust.complaintPenalty" :min="0" :max="5" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 分</label></div>
+                  <div class="adj-row"><span class="adj-k">岗位投诉多</span><label>核实属实的投诉 ≥ <el-input-number v-model="form.adjust.complaintBlockAt" :min="1" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /> 次</label><span class="adj-t">该岗位不进推荐</span></div>
                 </div>
               </div>
+            </div>
+
+            <div class="notice-bar gap">
+              <IconInfo :size="16" class="notice-bar-i" />
+              <span><b>下面是岗位权重的参数。</b>岗位权重不再参与排序，只用来停推：权重算出来 ≤ 0 的岗位（例如三级处罚系数设为 0）不进推荐，其余系数大小不影响匹配分。</span>
+            </div>
+
+            <div class="grid g-2">
 
               <!-- 挂岗衰减 -->
               <div class="card sec">
@@ -522,17 +557,6 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
               </div>
             </div>
 
-            <!-- 展示 -->
-            <div class="card sec">
-              <div class="card__hd"><h3>结果展示</h3></div>
-              <div class="card__bd">
-                <div class="fields">
-                  <label>展示阈值（匹配分 ≥）<el-input-number v-model="form.displayThreshold" :min="0" :max="100" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label>
-                  <label>结果条数（1–20）<el-input-number v-model="form.resultCount" :min="1" :max="20" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label>
-                  <label>公域同公司上限（≤ 结果条数）<el-input-number v-model="form.maxPerCompanyPublic" :min="1" :max="form.resultCount" :precision="0" :disabled="readonly" :controls="!readonly" controls-position="right" /></label>
-                </div>
-              </div>
-            </div>
           </fieldset>
 
           <!-- 与生效版本对比（操作条上的「对比」滚到这里） -->
@@ -590,6 +614,22 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 .factors { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-3); }
 @media (max-width: 1280px) { .factors { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .factor label { display: block; font-size: var(--font-size-min); color: var(--text-2); margin-bottom: var(--space-1); }
+.factor label small { margin-left: var(--space-1); color: var(--text-3); }
+.sec-desc { margin: 0 0 var(--space-3); line-height: 1.7; }
+.fields + .sec-desc { margin-top: var(--space-1); }
+.sec-desc:last-child { margin-bottom: 0; }
+/* 六项怎么给分：左边名字，右边说明 */
+.fdesc { margin: var(--space-3) 0 0; display: grid; gap: var(--space-1); font-size: var(--font-size-min); line-height: 1.7; }
+.fdesc > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--space-2); }
+.fdesc dt { color: var(--text-1); font-weight: var(--font-weight-medium); }
+.fdesc dd { margin: 0; color: var(--text-2); }
+/* 运营微调：一行一项，「什么情况 → 加减几分」 */
+.adj { display: grid; gap: var(--space-2); }
+.adj-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); font-size: var(--font-size-aux); color: var(--text-2); }
+.adj-k { flex: none; width: 128px; color: var(--text-1); font-weight: var(--font-weight-medium); }
+.adj-row label { display: flex; align-items: center; gap: var(--space-2); }
+.adj-row :deep(.el-input-number) { width: 110px; }
+.adj-t { color: var(--text-2); }
 .factor :deep(.el-input-number) { width: 100%; }
 /* 权重占比条：六个因子用图表分类色 --chart-1…6，不足 100 的部分用浅危险底斜纹 */
 .wbar { display: flex; height: 8px; border-radius: var(--radius-tag); overflow: hidden; margin-top: var(--space-3); background: var(--bg-fill); }

@@ -112,25 +112,73 @@ async function loginOps() {
 }
 
 /**
- * AI 问薪题库 v2（D-62：不问期望工资）：进厂 / 不限地域 / 普工 / 年龄 30 / 班次矩阵（夜班看情况并补一句）/ 要住宿 / 没做过。
- * 答到最后一题为止，停在「看看有哪些活」按钮前；上次的答案还在时重新点一遍也一样。
+ * AI 问薪题库 v3（D-65，7 道大题）：做过电子厂 / 没有不想做的 → 上一份 5000—6000、至少 4000—5000 → 现住江苏省苏州市昆山市、通勤 60 分钟内
+ * → 28 岁 → 六项工作条件全「接受」→ 住厂里宿舍 → 随时可以。能匹配上演示岗位。
+ * 答到最后一题为止，停在「看看有哪些活」按钮前；上次的答案还在时重新跑一遍也一样（已经选中的不会再点，免得把多选点掉）。
+ * 选项都按答题页上的 data-testid 点（opt-画像字段-选项编码、mx-行-列、area-open、quiz-next），不靠文字，
+ * 免得和页面下方「已回答」里的同名小标签混在一起；翻页后按进度「第 N 题」确认到了下一题。
  */
 async function answerQuiz() {
-  for (const pick of ['能接受，我就是找厂里的活儿', '不限，哪里合适去哪里', '普工 / 流水线']) {
-    await ui.click(pick, { wait: 2500 })
-    await ui.sleep(500)
+  const q = (testid) => `[data-testid="${testid}"]`
+  const attr = (testid, name) => ui.ev(`(() => { const e = document.querySelector(${JSON.stringify(q(testid))}); return e ? (e.getAttribute(${JSON.stringify(name)}) ?? '') : null })()`)
+  /** 选中一个选项；已经选中的跳过 */
+  const pick = async (testid) => {
+    const on = await attr(testid, 'aria-checked')
+    if (on === null) throw new Error(`答题页上找不到 ${testid}，当前页 ${await ui.url()}`)
+    if (on === 'true') return
+    await ui.clickSel(q(testid), { wait: 2500 })
+    if ((await attr(testid, 'aria-checked')) !== 'true') throw new Error(`点了 ${testid} 但没有选中`)
   }
-  await ui.see('你今年多大')
-  await ui.fill('比如 28', '30')
-  await ui.click('下一题')
-  await ui.see('这几种班你能不能上')
-  for (const [row, pick] of [['两班倒', '接受'], ['夜班', '看情况'], ['长白班', '接受'], ['白班', '接受']]) await ui.click(pick, { within: row })
-  await ui.fill('什么情况下可以', '夜班补贴高就行')
-  await ui.click('下一题')
-  for (const pick of ['需要', '没做过']) {
-    await ui.click(pick, { wait: 2500 })
-    await ui.sleep(500)
+  const step = (n) => ui.see(new RegExp(`第 ${n} 题`))
+  const next = async (n) => { await ui.clickSel(q('quiz-next'), { wait: 2500 }); await step(n) }
+
+  // 第 1 题：做过的工作（多选）→ 选了以后同一屏出现「有没有绝对不想做的」→ 没有
+  await step(1)
+  if ((await attr('opt-job_history-ELECTRONICS', 'aria-checked')) === null) {
+    // 工种选项是按在招岗位生成的：没有电子厂就退一步选列表里的第一个工种
+    const first = await ui.ev(`document.querySelector('[data-testid^="opt-job_history-"]')?.getAttribute('data-testid') ?? null`)
+    if (!first) throw new Error('第 1 题没有任何工种选项')
+    console.log('   ! 第 1 题没有「电子厂」选项，改选 ' + first)
+    await pick(first)
+  } else {
+    await pick('opt-job_history-ELECTRONICS')
   }
+  await pick('opt-job_reject-NONE')
+  await next(2)
+
+  // 第 2 题：上一份到手 5000—6000 → 至少到手 4000—5000
+  await pick('opt-last_salary-R5000_6000')
+  await pick('opt-salary_floor-R4000_5000')
+  await next(3)
+
+  // 第 3 题：现在住哪儿（点开后依次点 省 / 市 / 区县，选完自动关）→ 通勤 60 分钟内
+  const area = () => ui.ev(`(document.querySelector(${JSON.stringify(q('area-open'))})?.innerText ?? '')`)
+  if (!(await area()).includes('昆山市')) {
+    await ui.clickSel(q('area-open'), { wait: 4000 })
+    await ui.see('你现在住哪儿')
+    for (const name of ['江苏省', '苏州市', '昆山市']) {
+      await ui.click(name, { wait: 2500 })
+      await ui.sleep(400)
+    }
+    if (!(await area()).includes('昆山市')) throw new Error('现居区域没选上：' + (await area()))
+  }
+  await pick('opt-commute-WITHIN_60MIN')
+  await next(4)
+
+  // 第 4 题：年龄
+  await ui.fill('比如 28', '28')
+  await next(5)
+
+  // 第 5 题：六项工作条件全部「接受」
+  for (const row of ['DAY', 'NIGHT', 'STAND', 'SIT', 'OVERTIME', 'PHYSICAL']) await pick(`mx-${row}-ACCEPT`)
+  await next(6)
+
+  // 第 6 题：住厂里宿舍
+  await pick('opt-living_plan-DORM')
+  await next(7)
+
+  // 第 7 题：随时可以（提交按钮「看看有哪些活」由调用方点）
+  await pick('opt-available_time-ANYTIME')
 }
 
 /** 新求职者注册（可带渠道码）→ 先登录再问薪（老路径）→ 报名第一个匹配岗位（告知书、实名）。返回手机号、姓名、报名的公司。 */
@@ -343,8 +391,8 @@ const FLOWS = {
 
   /** 预支：在岗满 7 天的员工申请 → 驻场初审 → 项目经理终审。 */
   async advance() {
-    // 三家演示公司里找一个在岗满 9 天、本月还没预支过、没在办离职的人；再按公司取对应的驻场和项目经理账号
-    const rows = sql("SELECT e.company_id, u.phone_enc FROM employment e JOIN user u ON u.user_id = e.user_id WHERE e.company_id IN ('C10001', 'C10002', 'C10003') AND e.end_date IS NULL AND e.start_date <= CURDATE() - INTERVAL 9 DAY AND NOT EXISTS (SELECT 1 FROM advance_request a WHERE a.user_id = e.user_id AND a.created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')) AND NOT EXISTS (SELECT 1 FROM resign_request r WHERE r.user_id = e.user_id) ORDER BY e.company_id, e.start_date LIMIT 1")
+    // 三家演示公司里找一个在岗满 9 天、本月还没预支过、没在办离职、并且本月已经攒到一次预支机会（累计在岗日本月内跨过 9 的倍数）的人；再按公司取对应的驻场和项目经理账号
+    const rows = sql("SELECT e.company_id, u.phone_enc FROM employment e JOIN user u ON u.user_id = e.user_id WHERE e.company_id IN ('C10001', 'C10002', 'C10003') AND e.end_date IS NULL AND e.start_date <= CURDATE() - INTERVAL 9 DAY AND NOT EXISTS (SELECT 1 FROM advance_request a WHERE a.user_id = e.user_id AND a.created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')) AND NOT EXISTS (SELECT 1 FROM resign_request r WHERE r.user_id = e.user_id) AND FLOOR((DATEDIFF(CURDATE(), e.start_date) + 1) / 9) > FLOOR(GREATEST(0, DATEDIFF(LAST_DAY(CURDATE() - INTERVAL 1 MONTH), e.start_date) + 1) / 9) ORDER BY e.company_id, e.start_date LIMIT 1")
     const STAFF = { C10001: ['13800000003', '13800000002'], C10002: ['13800000013', '13800000012'], C10003: ['13800000023', '13800000022'] }
     // 上次跑到一半留下的待初审申请接着用，免得把可预支的人用光
     const resume = st.advId && sql(`SELECT status FROM advance_request WHERE advance_id = '${st.advId}'`)[0]?.[0] === 'SUBMITTED'
@@ -383,11 +431,11 @@ const FLOWS = {
     await ui.goto('/admin/pm/jobs/edit')
     await ui.fill('如：SMT 贴片操作工', st.jobTitle)
     await ui.select('所属项目', '立讯精密昆山二期')
-    await ui.select('工种', '普工')
     await ui.fill('逐条描述岗位工作内容', '1. 按作业指导书完成包装、贴标\n2. 服从班组长安排')
     await ui.fill('最低，如 5800', '5200')
     await ui.fill('最高，如 6800', '6300')
     await ui.select('班次', '白班')
+    await ui.fillJobTags()
     await ui.fill('如：立讯精密二期 · 招聘大厅', '昆山市锦溪镇长云路 1 号东门招聘中心')
     await ui.fill('如：每日 09:00', '工作日 09:00')
     await ui.click('提交审核并发布')

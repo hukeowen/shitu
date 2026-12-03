@@ -181,11 +181,11 @@ export const seekerApi = {
   me: () => get<SeekerProfile>('/seeker/me'),
   channelInfo: (code: string) => get<ChannelInfo>(`/seeker/public/channel/${encodeURIComponent(code)}`),
 
-  /** 当前生效题库（C-302） */
+  /** 当前生效题库（C-302）。题库 v3：12 行小题按 groupNo 归成 7 道大题；工种多选题的选项已按在招岗位拼好 */
   quiz: () => get<QuizView>('/seeker/quiz'),
-  /** 游客读题库（不记答题漏斗，D-62） */
+  /** 游客读题库（不记答题漏斗，D-62）；内容同 quiz() */
   publicQuiz: () => get<QuizView>('/seeker/public/quiz'),
-  /** 游客匹配预览：打码卡片，不落库；每 IP 每小时 20 次（SYS_4290） */
+  /** 游客匹配预览：打码卡片（三档匹配度、理由、风险提示、事实标签），不落库；按 IP 限流（SYS_4290） */
   matchPreview: (answers: QuizAnswer[], channelCode?: string | null, location?: { lng: number; lat: number }) =>
     post<MatchPreviewOutcome>('/seeker/public/match/preview', {
       answers,
@@ -193,9 +193,9 @@ export const seekerApi = {
       lng: location?.lng,
       lat: location?.lat,
     }),
-  /** 答题进度埋点：进到第 seq 题（只用于统计各题流失；失败不用管） */
+  /** 答题进度埋点：进到第 seq 道大题（题库 v3 起传大题号 groupNo，1–7；只用于统计各题流失；失败不用管） */
   quizStep: (seq: number) => post<void>('/seeker/quiz/step', { seq }),
-  /** 提交答案匹配；报名锁定期抛 LC_4003（C-301） */
+  /** 提交答案匹配；报名锁定期抛 LC_4003（C-301）；答案不合法抛 SYS_4000（message 可直接展示）。结果不含数字匹配分 */
   match: (answers: QuizAnswer[], location?: { lng: number; lat: number }) =>
     post<MatchOutcome>('/seeker/match', { answers, lng: location?.lng, lat: location?.lat }),
   /** 最近一次匹配结果，没有返回 null */

@@ -18,6 +18,11 @@ import com.shitu.matching.domain.JobCandidate;
 import com.shitu.matching.domain.MatchProfile;
 import com.shitu.matching.domain.MatchScorer;
 import com.shitu.matching.domain.ProfileBuilder;
+import com.shitu.matching.domain.ReasonText;
+import com.shitu.common.Constants;
+import com.shitu.common.enums.SalaryPart;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import com.shitu.matching.mapper.MatchResultMapper;
 import com.shitu.matching.mapper.MatchSessionMapper;
 import com.shitu.matching.quiz.QuizQuestion;
@@ -51,34 +56,75 @@ public class MatchService {
 
     private static final Set<CompanyStatus> MATCHABLE = EnumSet.of(CompanyStatus.NORMAL, CompanyStatus.THROTTLED);
 
-    /** 结果卡片（C-304）：不含平台权重（R-14）。 */
-    public record ResultCard(int rank, String jobId, String title, String companyName, String city, String address,
-                             BigDecimal matchScore, BigDecimal salaryMin, BigDecimal salaryMax, String shiftType,
-                             boolean dormProvided, Integer dormRoomSize, Boolean dormAircon, boolean mealProvided,
-                             int quotaRemaining, String reason) {
+    /**
+     * 岗位事实标签（D-65 结构化标签，只描述事实、不带金额）：结果卡片与预览卡片共用。取值都是字典里的枚举编码。
+     *
+     * @param shiftType        班次（ShiftType）
+     * @param standType        站坐（StandType）
+     * @param physicalLevel    体力强度（PhysicalLevel）
+     * @param overtimeReq      加班要求（OvertimeReq）
+     * @param dormType         住宿条件（DormType）
+     * @param mealType         餐饮条件（MealType）
+     * @param payFrequency     发薪方式（PayFrequency）
+     * @param newbieFriendly   是否新手友好
+     * @param trainingProvided 是否提供培训
+     */
+    public record JobFacts(String shiftType, String standType, String physicalLevel, String overtimeReq, String dormType,
+                           String mealType, String payFrequency, Boolean newbieFriendly, Boolean trainingProvided) {
+        public static JobFacts of(Job j) {
+            return new JobFacts(name(j.getShiftType()), name(j.getStandType()), name(j.getPhysicalLevel()),
+                    name(j.getOvertimeReq()), name(j.getDormType()), name(j.getMealType()), name(j.getPayFrequency()),
+                    j.getNewbieFriendly(), j.getTrainingProvided());
+        }
+
+        private static String name(Enum<?> e) {
+            return e == null ? null : e.name();
+        }
     }
 
     /**
-     * @param salaryByRank 没问期望工资（题库 v2），工资按岗位到手工资高低排位：结果页要用小字说明
+     * 结果卡片（C-304）：不含平台权重（R-14）。<b>求职者接口不返回数字匹配分</b>，只给三档匹配度（D-65）。
+     *
+     * @param matchLevel   HIGH 匹配度较高 / MEDIUM 匹配度中等 / LOW 匹配度一般
+     * @param facts        岗位事实标签
+     * @param reason       为什么推荐（一句话）
+     * @param risks        风险提示（至少一句）
+     * @param defaultNotes 这条结果涉及的默认策略说明（可能为空数组）
+     */
+    public record ResultCard(int rank, String jobId, String title, String companyName, String city, String district,
+                             String address, String matchLevel, BigDecimal salaryMin, BigDecimal salaryMax,
+                             JobFacts facts, boolean dormProvided, Integer dormRoomSize, Boolean dormAircon,
+                             boolean mealProvided, int quotaRemaining, String reason, List<String> risks,
+                             List<String> defaultNotes) {
+    }
+
+    /**
+     * @param matched      有没有达到展示线的岗位；false 时 results 为空（不展示虚假推荐）
+     * @param defaultNotes 本次匹配用到的默认策略说明（整次匹配级别，结果为空时也可能有；结果页统一展示一次即可）
      */
     public record MatchOutcome(String sessionId, MatchScope scope, boolean matched, List<ResultCard> results,
-                               int engineVersion, int quizVersion, boolean salaryByRank) {
+                               int engineVersion, int quizVersion, List<String> defaultNotes) {
     }
 
     /**
      * 游客预览卡片（D-62 先答题后登录）：只给看得懂「有没有合适的活」的信息，
      * 不含岗位编号、公司名称、地址、联系方式——想看完整岗位或报名必须登录（R-01 仍然成立：报名只认登录后的匹配结果）。
      *
+     * @param matchLevel  HIGH / MEDIUM / LOW
      * @param companyHint 打码后的公司提示，如「昆山一家劳务公司」
      */
     public record PreviewCard(int rank, String title, BigDecimal salaryMin, BigDecimal salaryMax, String city,
-                              String district, boolean mealProvided, boolean dormProvided, String reason,
+                              String district, String matchLevel, JobFacts facts, boolean mealProvided,
+                              boolean dormProvided, String reason, List<String> risks, List<String> defaultNotes,
                               String companyHint) {
     }
 
-    /** @param privateScope 按渠道码所属公司的岗位预览（否则全平台） */
-    public record PreviewOutcome(boolean matched, boolean privateScope, List<PreviewCard> results, boolean salaryByRank,
-                                 int quizVersion) {
+    /**
+     * @param privateScope 按渠道码所属公司的岗位预览（否则全平台）
+     * @param defaultNotes 本次匹配用到的默认策略说明
+     */
+    public record PreviewOutcome(boolean matched, boolean privateScope, List<PreviewCard> results, int quizVersion,
+                                 List<String> defaultNotes) {
     }
 
     private final QuizService quiz;
@@ -136,6 +182,8 @@ public class MatchService {
             s.setScopeCompanyId(scope == MatchScope.OWN_COMPANY ? scopeCompanyId : null);
             s.setAnswers(write(answers));
             s.setProfile(write(profile));
+            s.setProfileVersion(profile.legacy() == null ? MatchProfile.VERSION : null);
+            s.setDefaultFlags(write(profile.defaultFlags()));
             s.setStatus(outcome.anyDisplayed() ? "MATCHED" : "NO_MATCH");
             s.setStartedAt(now);
             s.setFinishedAt(now);
@@ -147,15 +195,18 @@ public class MatchService {
                 mr.setRankNo(rank++);
                 mr.setJobId(r.job().jobId());
                 mr.setMatchScore(r.matchScore());
+                mr.setMatchLevel(r.level().name());
                 mr.setJobWeight(r.job().jobWeight());
                 mr.setSortScore(r.sortScore());
                 mr.setFactorScores(write(r.factors()));
                 mr.setReasonText(r.reason());
+                mr.setRisks(write(r.risks()));
+                mr.setDefaultNotes(write(r.defaultNotes()));
                 mr.setDisplayed(r.displayed());
                 results.insert(mr);
             }
             return new MatchOutcome(s.getSessionId(), scope, outcome.anyDisplayed(),
-                    cards(outcome.displayed(), c), engine.versionId(), q.versionId(), outcome.salaryByRank());
+                    cards(outcome.displayed(), c), engine.versionId(), q.versionId(), outcome.defaultNotes());
         });
     }
 
@@ -185,10 +236,11 @@ public class MatchService {
                 Project p = c.projects().get(j.getProjectId());
                 String city = p == null ? null : p.getCity();
                 out.add(new PreviewCard(rank++, j.getTitle(), j.getSalaryMin(), j.getSalaryMax(), city,
-                        p == null ? null : p.getDistrict(), Boolean.TRUE.equals(j.getMealProvided()),
-                        Boolean.TRUE.equals(j.getDormProvided()), s.reason(), companyHint(city)));
+                        p == null ? null : p.getDistrict(), s.level().name(), JobFacts.of(j),
+                        Boolean.TRUE.equals(j.getMealProvided()), Boolean.TRUE.equals(j.getDormProvided()), s.reason(),
+                        s.risks(), s.defaultNotes(), companyHint(city)));
             }
-            return new PreviewOutcome(outcome.anyDisplayed(), companyId != null, out, outcome.salaryByRank(), q.versionId());
+            return new PreviewOutcome(outcome.anyDisplayed(), companyId != null, out, q.versionId(), outcome.defaultNotes());
         });
     }
 
@@ -218,11 +270,12 @@ public class MatchService {
             Map<String, Project> pr = projectsOf(byId.values());
             Map<String, String> cn = companyNames(byId.values().stream().map(Job::getCompanyId).collect(Collectors.toSet()));
             List<ResultCard> cards = rs.stream().filter(r -> byId.containsKey(r.getJobId()))
-                    .map(r -> card(r.getRankNo(), byId.get(r.getJobId()), pr, cn, r.getMatchScore(), r.getReasonText()))
+                    .map(r -> card(r.getRankNo(), byId.get(r.getJobId()), pr, cn, levelOf(r), r.getReasonText(),
+                            risksOf(r), strings(r.getDefaultNotes())))
                     .toList();
-            boolean byRank = s.getProfile() != null && profileOf(s).salaryByRank();
             return Optional.of(new MatchOutcome(s.getSessionId(), MatchScope.valueOf(s.getScope()),
-                    "MATCHED".equals(s.getStatus()), cards, s.getEngineVersionId(), s.getQuizVersionId(), byRank));
+                    "MATCHED".equals(s.getStatus()), cards, s.getEngineVersionId(), s.getQuizVersionId(),
+                    outcomeNotes(s, cards)));
         });
     }
 
@@ -255,12 +308,51 @@ public class MatchService {
         });
     }
 
+    /** 会话里的画像：v3 直接读；旧会话（题库 v1 / v2）转换成 v3 结构，原始内容在 {@link MatchProfile#legacy()}。 */
     public MatchProfile profileOf(MatchSession s) {
+        return MatchProfile.read(json, s.getProfile());
+    }
+
+    /** 旧记录没有存三档匹配度：按分数现算（85 / 70）。 */
+    private static String levelOf(MatchResult r) {
+        if (r.getMatchLevel() != null) {
+            return r.getMatchLevel();
+        }
+        int score = r.getMatchScore() == null ? 0 : r.getMatchScore().intValue();
+        return (score >= 85 ? MatchScorer.Level.HIGH : score >= 70 ? MatchScorer.Level.MEDIUM : MatchScorer.Level.LOW).name();
+    }
+
+    /** 旧记录没有风险提示：给一句「以岗位详情和驻场确认为准」。 */
+    private List<String> risksOf(MatchResult r) {
+        List<String> risks = strings(r.getRisks());
+        return risks.isEmpty() ? List.of(ReasonText.FALLBACK_RISK) : risks;
+    }
+
+    private List<String> strings(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
         try {
-            return json.readValue(s.getProfile(), MatchProfile.class);
+            return json.readValue(raw, new TypeReference<List<String>>() {
+            });
         } catch (JsonProcessingException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** 恢复最近一次匹配时重新生成整次匹配级别的默认策略说明（旧版画像没有）。 */
+    private List<String> outcomeNotes(MatchSession s, List<ResultCard> cards) {
+        if (s.getProfile() == null || s.getProfileVersion() == null) {
+            return List.of();
+        }
+        MatchProfile p = profileOf(s);
+        List<String> notes = new java.util.ArrayList<>(ReasonText.defaultNotes(p));
+        boolean newbieJob = cards.stream().anyMatch(c -> Boolean.TRUE.equals(c.facts().newbieFriendly())
+                || Boolean.TRUE.equals(c.facts().trainingProvided()));
+        if (p.jobNewbie() && !newbieJob) {
+            notes.add(ReasonText.NO_NEWBIE_JOB);
+        }
+        return notes;
     }
 
     public List<ProfileBuilder.Answer> answersOf(MatchSession s) {
@@ -291,17 +383,47 @@ public class MatchService {
                 : companies.selectBatchIds(companyIds).stream().collect(Collectors.toMap(Company::getCompanyId, Function.identity()));
         Map<String, String> names = new HashMap<>();
         co.values().forEach(c -> names.put(c.getCompanyId(), display(c)));
+        LocalDate today = LocalDate.now(clock.withZone(Constants.ZONE));
         List<JobCandidate> cands = list.stream().map(j -> {
             Project p = pr.get(j.getProjectId());
             Company c = co.get(j.getCompanyId());
             boolean blocked = c == null || !MATCHABLE.contains(c.getCompanyStatus()) || Boolean.TRUE.equals(c.getFeeRightsRevoked());
-            return new JobCandidate(j.getJobId(), j.getCompanyId(), j.getTitle(), p == null ? null : p.getCity(),
-                    p == null ? null : p.getLng(), p == null ? null : p.getLat(), j.getJobType(),
-                    Boolean.TRUE.equals(j.getFactoryJob()), j.getSalaryMin(), j.getSalaryMax(), j.getShiftType(),
-                    Boolean.TRUE.equals(j.getDormProvided()), j.getDormRoomSize(), j.getDormAircon(),
-                    Boolean.TRUE.equals(j.getMealProvided()), j.getMinWorkYears(), j.getAgeMin(), j.getAgeMax(),
-                    j.getQuotaRemaining(), j.getJobStatus() == JobStatus.RECRUITING, blocked,
-                    j.getMatchWeight() == null ? BigDecimal.ONE : j.getMatchWeight());
+            JobCandidate.Builder b = JobCandidate.builder(j.getJobId(), j.getCompanyId());
+            b.projectId = j.getProjectId();
+            b.title = j.getTitle();
+            if (p != null) {
+                b.province = p.getProvince();
+                b.city = p.getCity();
+                b.district = p.getDistrict();
+                b.lng = p.getLng();
+                b.lat = p.getLat();
+            }
+            b.jobTags = j.tags();
+            b.factoryJob = Boolean.TRUE.equals(j.getFactoryJob());
+            b.salaryMin = j.getSalaryMin();
+            b.salaryMax = j.getSalaryMax();
+            b.shift = j.getShiftType();
+            b.standType = j.getStandType();
+            b.physicalLevel = j.getPhysicalLevel();
+            b.overtimeReq = j.getOvertimeReq();
+            b.dormType = j.getDormType();
+            b.mealType = j.getMealType();
+            b.latestArrival = j.getLatestArrival();
+            b.newbieFriendly = Boolean.TRUE.equals(j.getNewbieFriendly());
+            b.trainingProvided = Boolean.TRUE.equals(j.getTrainingProvided());
+            b.nightAllowance = j.getSalaryStructure() != null && j.getSalaryStructure().contains(SalaryPart.NIGHT_ALLOWANCE.name());
+            b.tagsComplete = j.tagsComplete();
+            b.ageMin = j.getAgeMin();
+            b.ageMax = j.getAgeMax();
+            b.quotaRemaining = j.getQuotaRemaining();
+            b.recruiting = j.getJobStatus() == JobStatus.RECRUITING;
+            b.companyBlocked = blocked;
+            b.jobWeight = j.getMatchWeight() == null ? BigDecimal.ONE : j.getMatchWeight();
+            b.companyCreditScore = c == null || c.getCreditScore() == null ? 100 : c.getCreditScore();
+            b.postedDays = j.getPostedAt() == null ? 0
+                    : (int) Math.max(0, ChronoUnit.DAYS.between(j.getPostedAt().toLocalDate(), today));
+            b.complaintVerified = j.getComplaintVerified() == null ? 0 : j.getComplaintVerified();
+            return b.build();
         }).toList();
         return new Candidates(cands, list.stream().collect(Collectors.toMap(Job::getJobId, Function.identity())), pr, names);
     }
@@ -341,18 +463,20 @@ public class MatchService {
         List<ResultCard> out = new java.util.ArrayList<>();
         int rank = 1;
         for (MatchScorer.Scored s : displayed) {
-            out.add(card(rank++, c.jobs().get(s.job().jobId()), c.projects(), c.companyNames(), s.matchScore(), s.reason()));
+            out.add(card(rank++, c.jobs().get(s.job().jobId()), c.projects(), c.companyNames(), s.level().name(), s.reason(),
+                    s.risks(), s.defaultNotes()));
         }
         return out;
     }
 
-    private static ResultCard card(int rank, Job j, Map<String, Project> pr, Map<String, String> cn, BigDecimal score,
-                                   String reason) {
+    private static ResultCard card(int rank, Job j, Map<String, Project> pr, Map<String, String> cn, String level,
+                                   String reason, List<String> risks, List<String> defaultNotes) {
         Project p = pr.get(j.getProjectId());
         return new ResultCard(rank, j.getJobId(), j.getTitle(), cn.get(j.getCompanyId()), p == null ? null : p.getCity(),
-                p == null ? null : p.getAddress(), score, j.getSalaryMin(), j.getSalaryMax(), j.getShiftType().name(),
-                Boolean.TRUE.equals(j.getDormProvided()), j.getDormRoomSize(), j.getDormAircon(),
-                Boolean.TRUE.equals(j.getMealProvided()), j.getQuotaRemaining(), reason);
+                p == null ? null : p.getDistrict(), p == null ? null : p.getAddress(), level, j.getSalaryMin(),
+                j.getSalaryMax(), JobFacts.of(j), Boolean.TRUE.equals(j.getDormProvided()), j.getDormRoomSize(),
+                j.getDormAircon(), Boolean.TRUE.equals(j.getMealProvided()), j.getQuotaRemaining(), reason, risks,
+                defaultNotes);
     }
 
     private String write(Object o) {

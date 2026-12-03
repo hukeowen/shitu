@@ -154,40 +154,63 @@ let phoneSeq = 0
 const seekerPhone = () => ['139', '137', '150', '158', '186', '177'][rnd(6)] + pad(10000000 + rnd(80000000) + phoneSeq++, 8)
 
 let quiz = null
+/** 各演示公司项目所在的省 / 市 / 区县（项目建档和求职者「现在住哪」都用它，保证同城、通勤对得上） */
+const HOME_AREAS = {
+  苏州: { province: '江苏省', city: '苏州市', district: '昆山市' },
+  苏州园区: { province: '江苏省', city: '苏州市', district: '苏州工业园区' },
+  无锡: { province: '江苏省', city: '无锡市', district: '新吴区' },
+}
+const areaOf = (co) => co?.area ?? HOME_AREAS.苏州
 /**
- * 按目标岗位作答（工种、班次都对上；旧题库还对上薪资档），这样每个人匹配到的首选就是要去的岗位，人员能分散到各岗位。
- * 题库 v2（D-62）：第 4 题年龄是数字题、第 5 题班次是矩阵题（目标岗位的班次选「接受」），不再问期望工资。
+ * 按目标岗位作答（题库 v3，D-65）：做过的工种 = 目标岗位的工种，公司里别的工种选「绝对不想做」，
+ * 这样目标岗位一定进前 3（同项目最多展示 2 个）；工资底线低于岗位到手、住在项目所在区县、条件都接受目标岗位的实际情况。
+ * 追问小题按 showIf 决定答不答。
  */
-async function answers(s, job) {
+async function answers(s, job, co) {
   quiz ??= (await s.get('/seeker/quiz')).questions
   const mid = (Number(job.salaryMin) + Number(job.salaryMax)) / 2
-  return quiz.map((qq) => {
-    const pick = (v) => qq.options.find((x) => x.value === v) ?? qq.options[0]
-    if (qq.questionType === 'NUMBER') {
-      const lo = Math.max(qq.config?.min ?? 16, Number(job.ageMin ?? 18))
-      const hi = Math.min(qq.config?.max ?? 65, Number(job.ageMax ?? 45))
-      return { seq: qq.seq, number: Math.min(hi, lo + 4 + rnd(Math.max(1, hi - lo - 4))) }
+  const tags = job.jobTags?.length ? job.jobTags : [job.jobType]
+  const others = [...new Set(Object.values(co?.meta ?? {}).flatMap((j) => (j.jobTags?.length ? j.jobTags : [j.jobType])))].filter((t) => !tags.includes(t))
+  const given = {}
+  const out = []
+  for (const qq of quiz) {
+    const cond = qq.config?.showIf
+    if (cond) {
+      const prev = given[cond.field] ?? []
+      if (cond.codes && !cond.codes.some((c) => prev.includes(c))) continue
+      if (cond.notCodes && cond.notCodes.some((c) => prev.includes(c))) continue
     }
-    if (qq.questionType === 'MATRIX') {
-      const matrix = Object.fromEntries(qq.options.map((r) => [r.code, r.value === job.shiftType ? 'ACCEPT' : ['ACCEPT', 'DEPENDS', 'REJECT'][rnd(3)]]))
-      return { seq: qq.seq, matrix }
-    }
-    let o
+    const has = (c) => qq.options.some((x) => x.code === c)
+    const tier = (v) => (qq.options.find((x) => x.min != null && v >= x.min && v <= x.max) ?? qq.options[0]).code
+    let ans
     switch (qq.profileField) {
-      case 'accept_factory': o = pick('YES'); break
-      case 'locked_region': o = pick('ANY'); break
-      case 'expect_job_type': o = pick(job.jobType); break
-      case 'expect_salary': o = qq.options.find((x) => mid >= x.min && mid <= x.max) ?? qq.options[1]; break
-      case 'shift_pref': o = pick(job.shiftType); break
-      case 'dorm_req': {
-        const want = rnd(3) ? ['NEEDED', 'REQUIRED', 'AIRCON'] : ['NOT_NEEDED', 'NONE']
-        o = qq.options.find((x) => want.includes(x.value)) ?? qq.options[0]
+      case 'job_history': { const c = tags.filter(has).slice(0, qq.config?.maxPick ?? 3); ans = { codes: c.length ? c : ['OTHER'] }; break }
+      case 'job_reject': { const c = others.filter(has); ans = { codes: c.length ? c : ['NONE'] }; break }
+      case 'last_salary': ans = { code: tier(Math.max(3000, mid - 600 + rnd(600))) }; break
+      case 'salary_floor': ans = { code: tier(Math.max(3000, Number(job.salaryMin) - 800)) }; break
+      case 'current_area': ans = { area: areaOf(co) }; break
+      case 'commute': ans = { code: ['WITHIN_60MIN', 'WITHIN_60MIN', 'DORM'][rnd(3)] }; break
+      case 'age': {
+        const lo = Math.max(qq.config?.min ?? 18, Number(job.ageMin ?? 18))
+        const hi = Math.min(qq.config?.max ?? 60, Number(job.ageMax ?? 45))
+        ans = { number: Math.min(hi, lo + 2 + rnd(Math.max(1, hi - lo - 2))) }
         break
       }
-      default: o = qq.options[rnd(qq.options.length)]
+      case 'work_conditions': {
+        const soft = () => ['ACCEPT', 'ACCEPT', 'DEPENDS'][rnd(3)]
+        const matrix = Object.fromEntries(qq.options.map((r) => [r.code, r.code === 'DAY' || r.code === 'NIGHT' ? 'ACCEPT' : soft()]))
+        const notes = Object.fromEntries(Object.entries(matrix).filter(([, v]) => v === 'DEPENDS').map(([k]) => [k, (qq.config?.followUpOptions ?? [])[rnd(4)]?.code ?? 'UNCLEAR']))
+        ans = { matrix, notes }
+        break
+      }
+      case 'living_plan': ans = { code: job.dormType && job.dormType !== 'NONE' ? ['DORM', 'DORM', 'UNSURE', 'RENT'][rnd(4)] : ['HOME', 'RENT'][rnd(2)] }; break
+      case 'available_time': ans = { code: ['ANYTIME', 'ANYTIME', 'WITHIN_WEEK'][rnd(3)] }; break
+      default: ans = qq.options.length ? { code: qq.options[rnd(qq.options.length)].code } : {}
     }
-    return { seq: qq.seq, code: o.code }
-  })
+    given[qq.profileField] = ans.codes ?? (ans.code ? [ans.code] : [])
+    out.push({ seq: qq.seq, ...ans })
+  }
+  return out
 }
 
 /** 注册（可带渠道码）→ 告知书 → 实名。 */
@@ -205,7 +228,7 @@ async function newSeeker(channel) {
 /** 问薪 → 报名指定公司的岗位。返回报名单号。 */
 async function apply(s, co, jobIdx) {
   const want = co.jobs[jobIdx % co.jobs.length]
-  const m = await s.post('/seeker/match', { answers: await answers(s, co.meta[want]) })
+  const m = await s.post('/seeker/match', { answers: await answers(s, co.meta[want], co) })
   const ids = (m.results ?? []).map((r) => r.jobId)
   const jobId = ids.includes(want) ? want : co.jobs.find((j) => ids.includes(j))
   if (!jobId) throw new Error(`${s.name} 的匹配结果里没有 ${co.short} 的岗位（${ids.length} 个结果）`)
@@ -215,7 +238,7 @@ async function apply(s, co, jobIdx) {
 
 const ack = (co, appId, offsetDays = 1) => co.site.post(`/tenant/applications/${appId}/acknowledge`, {
   // 当天的面试用半小时前（接口只接受不早于一小时前的时间）
-  interviewAt: offsetDays > 0 ? day(offsetDays) + 'T09:30:00' : new Date(shNow().getTime() - 30 * 60e3).toISOString().slice(0, 19), address: co.address + ' 人事接待室', routeTips: '到门卫处报仕兔报名，驻场老师来接',
+  interviewAt: offsetDays > 0 ? day(offsetDays) + 'T09:30:00' : new Date(shNow().getTime() - 30 * 60e3).toISOString().slice(0, 19), address: co.address + ' 人事接待室', routeTips: '到门卫处报蓝职通报名，驻场老师来接',
   documents: ['身份证原件', '一寸照片 2 张'], contactName: co.siteName, contactPhone: co.site.phone,
 })
 
@@ -272,10 +295,14 @@ async function opsLogin() {
 }
 
 // ------------------------------------------------------------------ 公司
-const JOB_BASE = { dormProvided: true, dormRoomSize: 6, dormAircon: true, mealProvided: true }
+/** 岗位结构化标签的默认值（D-65：缺一项不能提交审核）；各岗位可以在 jobList 里覆盖 */
+const JOB_BASE = { dormType: 'PROVIDED_FREE', dormRoomSize: 6, dormAircon: true, mealType: 'FREE_MEAL', payFrequency: 'MONTHLY', salaryStructure: ['BASE', 'OVERTIME', 'ATTENDANCE'],
+  standType: 'MIXED', physicalLevel: 'MEDIUM', overtimeReq: 'OCCASIONAL', latestArrival: 'FLEXIBLE', newbieFriendly: true, trainingProvided: true }
+/** 只传了 jobType 的旧写法补成 jobTags */
+const jobBody = (body) => ({ ...JOB_BASE, jobTags: body.jobTags ?? [body.jobType], ...body })
 async function approveJob(ops, co, body) {
-  const jobId = (await co.pm.post('/tenant/jobs', { ...JOB_BASE, projectId: co.projectId, interviewAddress: co.address, ...body })).jobId
-  co.meta[jobId] = body
+  const jobId = (await co.pm.post('/tenant/jobs', { ...jobBody(body), projectId: co.projectId, interviewAddress: co.address })).jobId
+  co.meta[jobId] = jobBody(body)
   await ops.post(`/ops/jobs/${jobId}/approve`)
   return jobId
 }
@@ -297,7 +324,7 @@ async function newCompany(ops, c) {
   const key = (await co.pm.upload('/tenant/files?category=contract', PNG, '合作合同.png', 'image/png')).key
   const contractId = (await co.pm.post('/tenant/client-contracts', { clientId, fileKey: key, validFrom: day(-120), validTo: day(600) })).contractId
   await ops.post(`/ops/client-contracts/${contractId}/approve`)
-  co.projectId = (await co.pm.post('/tenant/projects', { name: c.project, clientId, city: c.city, address: c.address })).projectId
+  co.projectId = (await co.pm.post('/tenant/projects', { name: c.project, clientId, province: c.area?.province, city: c.city, district: c.area?.district, address: c.address })).projectId
   await owner.post('/tenant/members', { name: c.siteName, phone: c.sitePhone, roles: ['SITE'], projectIds: [co.projectId] })
   co.site = await new Actor('tenant', c.sitePhone).login()
   for (const j of c.jobList) co.jobs.push(await approveJob(ops, co, j))
@@ -338,7 +365,9 @@ async function loadCompany(short, phones, siteName, address) {
   co.pm = await new Actor('tenant', phones[1]).login()
   co.site = await new Actor('tenant', phones[2]).login()
   co.companyId = (await co.owner.get('/tenant/me')).company.companyId
-  co.projectId = (await co.pm.get('/tenant/projects'))[0].projectId
+  const pj = (await co.pm.get('/tenant/projects'))[0]
+  co.projectId = pj.projectId
+  if (pj.province && pj.district) co.area = { province: pj.province, city: pj.city.endsWith('市') ? pj.city : pj.city + '市', district: pj.district }
   for (const j of (await co.pm.get('/tenant/jobs?pageSize=50')).records.filter((x) => x.status === 'RECRUITING')) {
     co.jobs.push(j.jobId)
     co.meta[j.jobId] = j
@@ -353,9 +382,9 @@ async function refresh() {
     const keys = redis('--scan', '--pattern', pat).split(String.fromCharCode(10)).filter(Boolean)
     for (let i = 0; i < keys.length; i += 100) redis('DEL', ...keys.slice(i, i + 100))
   }
-  ENGINE = sql("SELECT CONCAT(JSON_EXTRACT(config, '$.resultCount'), ',', JSON_EXTRACT(config, '$.maxPerCompanyPublic')) FROM engine_config WHERE status = 'ACTIVE'")
-  sql("UPDATE engine_config SET config = JSON_SET(config, '$.resultCount', 30, '$.maxPerCompanyPublic', 30) WHERE status = 'ACTIVE'")
-  const A = await step('读取公司 A', () => loadCompany('仕兔演示', ['13800000001', '13800000002', '13800000003'], '王磊', '昆山开发区前进东路 88 号'))
+  ENGINE = sql("SELECT CONCAT(JSON_EXTRACT(config, '$.resultCount'), ',', JSON_EXTRACT(config, '$.maxPerCompanyPublic'), ',', COALESCE(JSON_EXTRACT(config, '$.maxPerProject'), 2)) FROM engine_config WHERE status = 'ACTIVE'")
+  sql("UPDATE engine_config SET config = JSON_SET(config, '$.resultCount', 30, '$.maxPerCompanyPublic', 30, '$.maxPerProject', 30) WHERE status = 'ACTIVE'")
+  const A = await step('读取公司 A', () => loadCompany('蓝职通演示', ['13800000001', '13800000002', '13800000003'], '王磊', '昆山开发区前进东路 88 号'))
   const B = await step('读取公司 B', () => loadCompany('宏泰人力', ['13800000011', '13800000012', '13800000013'], '赵志刚', '苏州工业园区星湖街 328 号'))
   const C = await step('读取公司 C', () => loadCompany('汇智劳务', ['13800000021', '13800000022', '13800000023'], '冯大伟', '无锡新吴区长江路 16 号'))
   if (!A || !B || !C) throw new Error('读取演示公司失败')
@@ -377,15 +406,15 @@ async function main() {
     for (let i = 0; i < keys.length; i += 100) redis('DEL', ...keys.slice(i, i + 100))
   }
   const ops = await opsLogin()
-  ENGINE = sql("SELECT CONCAT(JSON_EXTRACT(config, '$.resultCount'), ',', JSON_EXTRACT(config, '$.maxPerCompanyPublic')) FROM engine_config WHERE status = 'ACTIVE'")
-  sql("UPDATE engine_config SET config = JSON_SET(config, '$.resultCount', 30, '$.maxPerCompanyPublic', 30) WHERE status = 'ACTIVE'")
+  ENGINE = sql("SELECT CONCAT(JSON_EXTRACT(config, '$.resultCount'), ',', JSON_EXTRACT(config, '$.maxPerCompanyPublic'), ',', COALESCE(JSON_EXTRACT(config, '$.maxPerProject'), 2)) FROM engine_config WHERE status = 'ACTIVE'")
+  sql("UPDATE engine_config SET config = JSON_SET(config, '$.resultCount', 30, '$.maxPerCompanyPublic', 30, '$.maxPerProject', 30) WHERE status = 'ACTIVE'")
   const prevMonth = new Date(Date.UTC(shNow().getUTCFullYear(), shNow().getUTCMonth() - 1, 1))
   const prevYm = prevMonth.toISOString().slice(0, 7)
   const billFrom = prevYm + '-01'
   const sinceBillFrom = Math.round((new Date(day(0)) - new Date(billFrom)) / 86400e3)   // 上月 1 日距今多少天
 
   // ---------------------------------------------------------------- 1. 公司
-  const A = { short: '仕兔演示', prefix: 'ST', jobs: [], meta: {}, empSeq: 0, siteName: '王磊', address: '昆山开发区前进东路 88 号' }
+  const A = { short: '蓝职通演示', prefix: 'ST', jobs: [], meta: {}, empSeq: 0, siteName: '王磊', address: '昆山开发区前进东路 88 号' }
   await step('演示公司 A：登录三个角色、读取项目与岗位', async () => {
     A.owner = await new Actor('tenant', '13800000001').login()
     A.pm = await new Actor('tenant', '13800000002').login()
@@ -400,12 +429,12 @@ async function main() {
     A.channel = codes[0]?.code ?? (await A.owner.post('/tenant/channel-codes', { name: '昆山人才市场地推码' })).code
     await A.owner.post('/tenant/members', { name: '陈晓峰', phone: '13800000004', roles: ['BROKER'] })
     A.broker = await new Actor('tenant', '13800000004').login()
-    sql(`UPDATE company SET short_name = '仕兔演示劳务' WHERE company_id = '${A.companyId}'`)
+    sql(`UPDATE company SET short_name = '蓝职通演示劳务' WHERE company_id = '${A.companyId}'`)
   })
   const B = await step('公司 B：苏州宏泰人力（入驻、甲方合同、项目、岗位）', () => newCompany(ops, {
     name: '苏州宏泰人力资源有限公司', short: '宏泰人力', prefix: 'HT', credit: '91320594MA1HT' + pad(rnd(99999), 5),
     ownerName: '周宏泰', ownerPhone: '13800000011', pmName: '孙丽华', pmPhone: '13800000012', siteName: '赵志刚', sitePhone: '13800000013',
-    client: '苏州博世达汽车零部件有限公司', city: '苏州', project: '博世达苏州工业园项目', address: '苏州工业园区星龙街 428 号',
+    client: '苏州博世达汽车零部件有限公司', city: '苏州', area: HOME_AREAS.苏州园区, project: '博世达苏州工业园项目', address: '苏州工业园区星龙街 428 号',
     jobList: [
       { title: '汽车线束装配工', jobType: 'GENERAL', salaryMin: 6200, salaryMax: 7800, shiftType: 'TWO_SHIFT', duties: '线束插接、包胶、目检', quotaTotal: 40 },
       { title: '注塑机操作工', jobType: 'MACHINING', salaryMin: 6500, salaryMax: 8200, shiftType: 'TWO_SHIFT', duties: '注塑机上下料、修毛边、装箱', quotaTotal: 20 },
@@ -415,7 +444,7 @@ async function main() {
   const C = await step('公司 C：无锡汇智劳务（免费期内的新公司）', () => newCompany(ops, {
     name: '无锡汇智劳务派遣有限公司', short: '汇智劳务', prefix: 'HZ', credit: '91320213MA1HU' + pad(rnd(99999), 5),
     ownerName: '吴汇智', ownerPhone: '13800000021', pmName: '郑海燕', pmPhone: '13800000022', siteName: '冯大伟', sitePhone: '13800000023',
-    client: '无锡先导智能装备股份有限公司', city: '无锡', project: '先导智能新吴区项目', address: '无锡新吴区新锡路 20 号',
+    client: '无锡先导智能装备股份有限公司', city: '无锡', area: HOME_AREAS.无锡, project: '先导智能新吴区项目', address: '无锡新吴区新锡路 20 号',
     jobList: [
       { title: '设备装配普工', jobType: 'GENERAL', salaryMin: 6000, salaryMax: 7200, shiftType: 'LONG_DAY', duties: '设备部件装配、打螺丝、配线', quotaTotal: 25 },
       { title: '仓库叉车工', jobType: 'WAREHOUSE', salaryMin: 6500, salaryMax: 7500, shiftType: 'DAY', duties: '叉车装卸、库位整理（需叉车证）', quotaTotal: 6 },
@@ -426,8 +455,8 @@ async function main() {
   }))
   if (!A.companyId || !B || !C) throw new Error('公司没建起来，后面的数据都依赖它们，停止')
 
-  await step('A 新发一个岗位（停在待审核）', () => A.pm.post('/tenant/jobs', { ...JOB_BASE, projectId: A.projectId, interviewAddress: A.address,
-    title: '包装工（临时工 · 日结）', jobType: 'GENERAL', salaryMin: 4800, salaryMax: 5600, shiftType: 'DAY', duties: '成品装箱、贴标、打包', quotaTotal: 15 }))
+  await step('A 新发一个岗位（停在待审核）', () => A.pm.post('/tenant/jobs', { ...JOB_BASE, projectId: A.projectId, interviewAddress: A.address, payFrequency: 'DAILY', standType: 'STAND',
+    title: '包装工（临时工 · 日结）', jobTags: ['GENERAL'], salaryMin: 4800, salaryMax: 5600, shiftType: 'DAY', duties: '成品装箱、贴标、打包', quotaTotal: 15 }))
   await step('B 新备案一份甲方合同（停在待审核）', async () => {
     const clientId = (await B.pm.post('/tenant/clients', { name: '苏州纽威阀门股份有限公司', city: '苏州' })).clientId
     const key = (await B.pm.upload('/tenant/files?category=contract', PNG, '合作合同.png', 'image/png')).key
@@ -453,11 +482,11 @@ async function main() {
     return s
   }
   for (const [d, j] of [[75, 0], [70, 1], [62, 0], [55, 2], [30, 1], [21, 0], [12, 1], [5, 0]]) await hire('本公司引流', A, A, d, j)
-  for (const [d, j] of [[50, 0], [33, 1], [18, 0], [9, 2]]) await hire('仕兔演示引流 → 流转', A, B, d, j)
+  for (const [d, j] of [[50, 0], [33, 1], [18, 0], [9, 2]]) await hire('蓝职通演示引流 → 流转', A, B, d, j)
   for (const [d, j] of [[40, 0], [15, 1]]) await hire('公域自然注册', null, B, d, j)
   for (const [d, j] of [[65, 0], [48, 1], [25, 0]]) await hire('本公司引流', B, B, d, j)
   for (const [d, j] of [[20, 0], [8, 1]]) await hire('本公司引流', C, C, d, j)
-  await hire('仕兔演示引流 → 流转', A, C, 14, 0)
+  await hire('蓝职通演示引流 → 流转', A, C, 14, 0)
   await hire('宏泰人力引流 → 流转', B, A, 28, 1)
   const of = (co, pred = () => true) => staff.filter((s) => s.employer === co && pred(s))
 
@@ -562,13 +591,13 @@ async function main() {
   await step('诚信分：C 因岗位信息更新不及时被人工扣 5 分', () => ops.post(`/ops/companies/${C.companyId}/credit`, { delta: -5, remark: '岗位薪资调整后超过 7 天未更新岗位信息，经提醒后改正。' }))
 
   console.log(`\n完成：在岗 / 曾在岗 ${staff.length} 人，失败步骤 ${failed} 个`)
-  console.log(`公司：${A.companyId} 仕兔演示  ${B.companyId} 宏泰人力  ${C.companyId} 汇智劳务，另有一家待审核`)
+  console.log(`公司：${A.companyId} 蓝职通演示  ${B.companyId} 宏泰人力  ${C.companyId} 汇智劳务，另有一家待审核`)
 }
 
 main().catch((e) => { console.error('中断：' + e.message); process.exitCode = 1 })
   .finally(() => {
     if (ENGINE) {
-      const [n, m] = ENGINE.split(',')
-      try { sql(`UPDATE engine_config SET config = JSON_SET(config, '$.resultCount', ${n}, '$.maxPerCompanyPublic', ${m}) WHERE status = 'ACTIVE'`) } catch (e) { console.error('匹配参数没恢复：' + e.message) }
+      const [n, m, p] = ENGINE.split(',')
+      try { sql(`UPDATE engine_config SET config = JSON_SET(config, '$.resultCount', ${n}, '$.maxPerCompanyPublic', ${m}, '$.maxPerProject', ${p ?? 2}) WHERE status = 'ACTIVE'`) } catch (e) { console.error('匹配参数没恢复：' + e.message) }
     }
     try { sql(`UPDATE ops_admin SET must_change_password = ${MUST_CHANGE} WHERE username = 'admin'`) } catch { /* 忽略 */ } })

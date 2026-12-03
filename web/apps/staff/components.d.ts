@@ -16,6 +16,7 @@ declare module 'vue' {
     CaptchaDialog: typeof import('./src/components/CaptchaDialog.vue')['default']
     ConfirmOnboardPopup: typeof import('./src/components/ConfirmOnboardPopup.vue')['default']
     FollowUpCard: typeof import('./src/components/FollowUpCard.vue')['default']
+    ProfileTagList: typeof import('./src/components/ProfileTagList.vue')['default']
     QrImage: typeof import('./src/components/QrImage.vue')['default']
     ReasonDialog: typeof import('./src/components/ReasonDialog.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']

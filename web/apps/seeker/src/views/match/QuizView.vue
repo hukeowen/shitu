@@ -1,19 +1,36 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { showConfirmDialog, showDialog, showToast } from 'vant'
+import { showConfirmDialog, showDialog, showToast, type CascaderOption } from 'vant'
 import { errorMessage, isApiError, seekerApi, type MatrixChoice, type QuizOption, type QuizQuestion, type QuizView } from '@shitu/api-client'
-import { IconCheck, IconInbox, IconLock, IconTriangleExclamationPoint } from '@shitu/ui-icons'
+import { IconCheck, IconChevronRight, IconInbox, IconLock, IconMapPin, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import AppBar from '@/components/AppBar.vue'
 import { useMatchSession } from '@/composables/useMatchSession'
 import { useChannelStore } from '@/stores/channel'
 import { CITY_COLUMNS, provinceOf } from '@/utils/cities'
-import { MATRIX_COLUMNS, NOTE_MAX, answerText, isAnswered, numberRange } from '@/utils/quiz'
+import {
+  MATRIX_COLUMNS,
+  NOTE_MAX,
+  TOWN_MAX,
+  answerTexts,
+  firstMissing,
+  firstMissingGroup,
+  followUpOptions,
+  groupQuestions,
+  isAnswered,
+  isVisible,
+  missingHint,
+  numberRange,
+  type AnswerMap,
+  type PickedArea,
+} from '@/utils/quiz'
 
 /**
- * S-12 / S-13 答题（C-302）：一屏一题，可返回修改；地域锁定题选「是」时选择城市。S-14 生成画像。
- * D-62 题型：单选（点选后自动下一题）、数字（年龄，大输入框 + 加减按钮）、矩阵（每种班次 接受 / 不接受 / 看情况，
- * 选「看情况」可补一句，可不填）。游客也能答：答完看打码预览，登录后再看完整岗位。
+ * S-12 / S-13 答题（C-302，D-65 题库 v3）：7 道大题，一屏一道；一道大题里的几行小题在同一屏依次出现
+ * （前一行答完下一行才出来），追问小题按 config.showIf 决定出不出现。可返回修改。S-14 生成画像。
+ * 题型：单选、多选（工种，有上限和互斥选项）、区域（省 / 市 / 区县点选 + 选填镇街）、数字（年龄）、
+ * 矩阵（六项工作条件 接受 / 不接受 / 看情况，「看情况」在该行下面出追问小按钮）。
+ * 每一屏点「下一步」时本地检查并用大白话提示缺什么。游客也能答：答完看打码预览，登录后再看完整岗位。
  */
 const router = useRouter()
 const { match, profile, locked, appliedLock, lockText, isGuest } = useMatchSession()
@@ -38,98 +55,199 @@ async function load() {
 void load()
 
 const questions = computed<QuizQuestion[]>(() => quiz.value?.questions ?? [])
-const total = computed(() => questions.value.length)
+const groups = computed(() => groupQuestions(questions.value))
+const total = computed(() => groups.value.length)
 const step = computed(() => Math.min(match.step, Math.max(0, total.value - 1)))
-const q = computed<QuizQuestion | undefined>(() => questions.value[step.value])
-const picked = computed(() => (q.value ? match.answers[q.value.seq] : undefined))
-const done = computed(() => !!q.value && isAnswered(q.value, picked.value))
-// 进到哪道题就上报一次（平台用来看哪道题流失最多）；游客不上报（没有用户 ID，D-62）；上报失败不影响答题
-watch(() => q.value?.seq, (seq) => { if (seq && !isGuest.value) seekerApi.quizStep(seq).catch(() => {}) }, { immediate: true })
+const group = computed(() => groups.value[step.value])
+const answers = computed<AnswerMap>(() => match.answers)
 const isLast = computed(() => step.value >= total.value - 1)
-const allAnswered = computed(() => questions.value.every((x) => isAnswered(x, match.answers[x.seq])))
-/** 题型提示用求职者能看懂的话（不说「判断题 / 切割方向」；JUDGE 题也可能有 3 个选项） */
-const kindText = computed(() => {
-  switch (q.value?.questionType) {
-    case 'JUDGE': return '先确定大方向'
-    case 'NUMBER': return '填个数字'
-    case 'MATRIX': return '每一行选一个'
-    default: return '选一个最符合的'
+const visible = (q: QuizQuestion) => isVisible(q, questions.value, answers.value)
+
+/** 这一屏要显示的小题：依次出现，前一行答完下一行才出来；不该出现的追问不显示 */
+const shown = computed<QuizQuestion[]>(() => {
+  const out: QuizQuestion[] = []
+  for (const q of group.value?.questions ?? []) {
+    if (!visible(q)) continue
+    out.push(q)
+    if (!isAnswered(q, answers.value[q.seq])) break
   }
+  return out
 })
 
-/** 已回答的题（S-13「已回答 · 可返回修改」） */
+// 进到哪道大题就上报一次（平台用来看哪道题流失最多，seq 传大题号）；游客不上报（没有用户 ID，D-62）；上报失败不影响答题
+watch(() => group.value?.no, (no) => { if (no && !isGuest.value) seekerApi.quizStep(no).catch(() => {}) }, { immediate: true })
+
+/** 题干下面的小字：题库配了提示就用题库的 */
+function subHint(q: QuizQuestion): string {
+  if (q.hint) return q.hint
+  if (q.questionType === 'MULTI') {
+    const max = q.config?.maxPick
+    return max ? `可以多选，已选 ${answers.value[q.seq]?.codes?.length ?? 0} / ${max} 个` : '可以多选'
+  }
+  if (q.profileField === 'salary_floor') return '只用来帮你筛岗位，不会给招聘的公司看'
+  return ''
+}
+
+/** 已回答的其它大题（S-13「已回答 · 可返回修改」） */
 const answeredChips = computed(() =>
-  questions.value
-    .map((x, i) => {
-      if (i === step.value) return null
-      const text = answerText(x, match.answers[x.seq])
-      return text ? { i, text } : null
-    })
-    .filter((x): x is { i: number; text: string } => !!x),
+  groups.value.flatMap((g, i) =>
+    i === step.value
+      ? []
+      : g.questions.filter(visible).flatMap((q) => answerTexts(q, answers.value[q.seq]).map((text) => ({ i, key: `${q.seq}-${text}`, text }))),
+  ),
 )
 
+// ---------- 单选 ----------
+function choose(q: QuizQuestion, opt: QuizOption) {
+  if (opt.needRegion) {
+    openCity(q, opt)
+    return
+  }
+  match.setAnswer(q.seq, opt.code)
+  void revealNext(q)
+}
+
+/** 单选点完后，同一屏新出来的下一行如果在屏幕下方看不到，轻轻滚过去 */
+async function revealNext(q: QuizQuestion) {
+  await nextTick()
+  const next = shown.value[shown.value.findIndex((x) => x.seq === q.seq) + 1]
+  if (!next || isAnswered(next, answers.value[next.seq])) return
+  const el = document.getElementById(`qb-${next.seq}`)
+  if (el && el.getBoundingClientRect().top > window.innerHeight * 0.55) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+// ---------- 多选（工种）：有上限；互斥选项（都没做过 / 没有）和别的不能同时选 ----------
+function toggle(q: QuizQuestion, opt: QuizOption) {
+  const cur = answers.value[q.seq]?.codes ?? []
+  const exclusive = q.config?.exclusive ?? []
+  let next: string[]
+  if (cur.includes(opt.code)) {
+    next = cur.filter((c) => c !== opt.code)
+  } else if (exclusive.includes(opt.code)) {
+    next = [opt.code]
+  } else {
+    const rest = cur.filter((c) => !exclusive.includes(c))
+    const max = q.config?.maxPick
+    if (max && rest.length >= max) {
+      showToast(`最多选 ${max} 个，想换就先点掉一个`)
+      return
+    }
+    next = [...rest, opt.code]
+  }
+  match.putAnswer(q.seq, next.length ? { codes: next } : null)
+}
+
+// ---------- 区域题：省 / 市 / 区县点选（数据用到时才加载）+ 选填镇 / 街道 ----------
+const areaShow = ref(false)
+const areaLoading = ref(false)
+const areaOptions = shallowRef<CascaderOption[]>([])
+const areaValue = ref<string>('')
+const areaQ = ref<QuizQuestion | null>(null)
+const areaOf = (q: QuizQuestion): PickedArea | undefined => answers.value[q.seq]?.area
+const areaText = (q: QuizQuestion) => {
+  const a = areaOf(q)
+  return a ? [a.province, a.city === a.province ? '' : a.city, a.district].filter(Boolean).join(' ') : ''
+}
+async function openArea(q: QuizQuestion) {
+  if (areaLoading.value) return
+  areaQ.value = q
+  if (!areaOptions.value.length) {
+    areaLoading.value = true
+    try {
+      areaOptions.value = (await import('@vant/area-data')).useCascaderAreaData()
+    } catch {
+      showToast('地区列表没加载出来，再点一次试试')
+      return
+    } finally {
+      areaLoading.value = false
+    }
+  }
+  areaValue.value = areaOf(q)?.code ?? ''
+  areaShow.value = true
+}
+function onAreaFinish({ selectedOptions }: { selectedOptions: CascaderOption[] }) {
+  areaShow.value = false
+  const q = areaQ.value
+  const [p, c, d] = selectedOptions
+  if (!q || !p?.text || !c?.text) return
+  const last = selectedOptions[selectedOptions.length - 1]
+  const code = String(last?.value ?? '')
+  const old = areaOf(q)
+  // 提交的是名称（后端比较时会忽略结尾的 省 / 市 / 区 / 县）；换了区县，原来填的镇街就不留了
+  match.putAnswer(q.seq, {
+    area: { province: p.text, city: c.text, district: (d ?? c).text ?? c.text, code, ...(old?.code === code && old.town ? { town: old.town } : {}) },
+  })
+  void revealNext(q)
+}
+function setTown(q: QuizQuestion, v: string) {
+  const a = areaOf(q)
+  if (!a) return
+  match.putAnswer(q.seq, { area: { ...a, town: v.slice(0, TOWN_MAX) } })
+}
+
 // ---------- 数字题（年龄） ----------
-const range = computed(() => (q.value ? numberRange(q.value) : { min: 16, max: 65, unit: '' }))
-const numText = ref('')
+const numText = reactive<Record<number, string>>({})
 watch(
-  () => [q.value?.seq, q.value?.questionType] as const,
+  () => group.value?.no,
   () => {
-    numText.value = q.value?.questionType === 'NUMBER' && picked.value?.number != null ? String(picked.value.number) : ''
+    for (const q of group.value?.questions ?? []) {
+      if (q.questionType === 'NUMBER') numText[q.seq] = answers.value[q.seq]?.number != null ? String(answers.value[q.seq]!.number) : ''
+    }
   },
   { immediate: true },
 )
-const numError = computed(() => {
-  if (!numText.value) return ''
-  const n = Number(numText.value)
-  const { min, max, unit } = range.value
+function numError(q: QuizQuestion): string {
+  const t = numText[q.seq]
+  if (!t) return ''
+  const n = Number(t)
+  const { min, max, unit } = numberRange(q)
   return Number.isInteger(n) && n >= min && n <= max ? '' : `请填 ${min}–${max} ${unit}之间的数`
-})
-function onNumInput(v: string) {
-  numText.value = v.replace(/\D/g, '').slice(0, 3)
-  if (!q.value) return
-  const n = Number(numText.value)
-  const { min, max } = range.value
-  match.putAnswer(q.value.seq, numText.value && Number.isInteger(n) && n >= min && n <= max ? { number: n } : null)
 }
-function bump(d: number) {
-  const { min, max } = range.value
-  const cur = numText.value ? Number(numText.value) : 25 - d
-  onNumInput(String(Math.min(max, Math.max(min, cur + d))))
+function onNumInput(q: QuizQuestion, v: string) {
+  const t = v.replace(/\D/g, '').slice(0, 3)
+  numText[q.seq] = t
+  const n = Number(t)
+  const { min, max } = numberRange(q)
+  match.putAnswer(q.seq, t && Number.isInteger(n) && n >= min && n <= max ? { number: n } : null)
+}
+function bump(q: QuizQuestion, d: number) {
+  const { min, max } = numberRange(q)
+  const cur = numText[q.seq] ? Number(numText[q.seq]) : 25 - d
+  onNumInput(q, String(Math.min(max, Math.max(min, cur + d))))
 }
 
-// ---------- 矩阵题（班次 接受 / 不接受 / 看情况） ----------
-function pickCell(rowCode: string, v: MatrixChoice) {
-  if (!q.value) return
-  const cur = picked.value ?? {}
+// ---------- 矩阵题（六项工作条件 接受 / 不接受 / 看情况；「看情况」出追问小按钮） ----------
+function pickCell(q: QuizQuestion, rowCode: string, v: MatrixChoice) {
+  const cur = answers.value[q.seq] ?? {}
   const matrix = { ...(cur.matrix ?? {}), [rowCode]: v }
-  match.putAnswer(q.value.seq, { matrix, notes: cur.notes })
+  const notes = { ...(cur.notes ?? {}) }
+  if (v !== 'DEPENDS') delete notes[rowCode]
+  match.putAnswer(q.seq, { matrix, notes })
 }
-function setNote(rowCode: string, text: string) {
-  if (!q.value) return
-  const cur = picked.value ?? {}
-  match.putAnswer(q.value.seq, { matrix: cur.matrix, notes: { ...(cur.notes ?? {}), [rowCode]: text.slice(0, NOTE_MAX) } })
+/** 追问：固定选项存选项编码；旧题库没有固定选项时存用户填的一句话 */
+function setNote(q: QuizQuestion, rowCode: string, text: string) {
+  const cur = answers.value[q.seq] ?? {}
+  const notes = { ...(cur.notes ?? {}) }
+  if (text) notes[rowCode] = text.slice(0, NOTE_MAX)
+  else delete notes[rowCode]
+  match.putAnswer(q.seq, { matrix: cur.matrix, notes })
 }
-const followUp = computed(() => q.value?.config?.followUp || '什么情况下可以？')
+const followUp = (q: QuizQuestion) => q.config?.followUp || '什么情况下可以？'
 
-let advanceTimer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(advanceTimer))
-
-function choose(opt: QuizOption) {
-  if (!q.value) return
-  clearTimeout(advanceTimer)
-  if (opt.needRegion) {
-    openCity(opt)
-    return
-  }
-  match.setAnswer(q.value.seq, opt.code)
-  // 点选后自动进入下一题（最后一题需手动提交）
-  if (!isLast.value) advanceTimer = setTimeout(next, 260)
+// ---------- 上一步 / 下一步 ----------
+function toTop() {
+  window.scrollTo(0, 0)
 }
-
+/** 这一屏缺什么就提示什么，并滚到那一行 */
+function warnMissing(q: QuizQuestion) {
+  showToast((q.questionType === 'NUMBER' && numError(q)) || missingHint(q, answers.value[q.seq]))
+  void nextTick(() => document.getElementById(`qb-${q.seq}`)?.scrollIntoView({ block: 'start' }))
+}
 function next() {
-  if (!q.value) return
-  if (!done.value) {
-    showToast(q.value.questionType === 'NUMBER' ? numError.value || '请先填一个数' : q.value.questionType === 'MATRIX' ? '每一行都要选一个' : '请先选择一个选项')
+  if (!group.value || analyzing.value) return
+  const miss = firstMissing(group.value, questions.value, answers.value)
+  if (miss) {
+    warnMissing(miss)
     return
   }
   if (isLast.value) {
@@ -137,24 +255,22 @@ function next() {
     return
   }
   match.setStep(step.value + 1)
-  window.scrollTo(0, 0)
+  toTop()
 }
 
 function prev() {
   if (analyzing.value) return
-  clearTimeout(advanceTimer)
   if (step.value > 0) {
     match.setStep(step.value - 1)
-    window.scrollTo(0, 0)
+    toTop()
   } else {
-    exit()
+    void exit()
   }
 }
 
 function jump(i: number) {
-  clearTimeout(advanceTimer)
   match.setStep(i)
-  window.scrollTo(0, 0)
+  toTop()
 }
 
 async function exit() {
@@ -167,13 +283,15 @@ async function exit() {
   void router.replace('/')
 }
 
-// ---------- 城市选择（地域锁定题） ----------
+// ---------- 城市选择（旧题库的地域锁定题；题库 v3 不会走到） ----------
 const cityShow = ref(false)
+const cityQ = ref<QuizQuestion | null>(null)
 const cityOpt = ref<QuizOption | null>(null)
 const cityValues = ref<string[]>(['江苏', '苏州'])
-function openCity(opt: QuizOption) {
+function openCity(q: QuizQuestion, opt: QuizOption) {
+  cityQ.value = q
   cityOpt.value = opt
-  const cur = q.value ? match.answers[q.value.seq]?.region : undefined
+  const cur = answers.value[q.seq]?.region
   const prov = cur ? provinceOf(cur) : undefined
   cityValues.value = prov && cur ? [prov, cur] : ['江苏', '苏州']
   cityShow.value = true
@@ -181,9 +299,8 @@ function openCity(opt: QuizOption) {
 function onCityConfirm({ selectedValues }: { selectedValues: Array<string | number> }) {
   const city = String(selectedValues[selectedValues.length - 1] ?? '')
   cityShow.value = false
-  if (!q.value || !cityOpt.value || !city) return
-  match.setAnswer(q.value.seq, cityOpt.value.code, city)
-  if (!isLast.value) advanceTimer = setTimeout(next, 260)
+  if (!cityQ.value || !cityOpt.value || !city) return
+  match.setAnswer(cityQ.value.seq, cityOpt.value.code, city)
 }
 
 // ---------- 提交匹配（S-14 画像生成） ----------
@@ -193,7 +310,7 @@ let phaseTimer: ReturnType<typeof setInterval> | undefined
 onBeforeUnmount(() => clearInterval(phaseTimer))
 
 const scopeName = computed(() => {
-  // 游客：有邀请公司就只看这家公司的岗位，否则全平台（与预览接口一致）
+  // 没登录：有邀请公司就只看这家公司的岗位，否则全平台（与预览接口一致）
   if (isGuest.value) return channel.inviter ? `${channel.inviter}的岗位` : '全平台的岗位'
   const p = profile.value
   if (!p) return ''
@@ -210,12 +327,37 @@ const phases = computed(() => [
   '把结果给你',
 ])
 
+/** 工作条件整题全选了「不接受」（原文异常用例二）：提交前中性地问一次，可以继续 */
+const allRejectQ = computed(() =>
+  questions.value.find(
+    (q) => q.questionType === 'MATRIX' && visible(q) && q.options.length > 1 && q.options.every((r) => answers.value[q.seq]?.matrix?.[r.code] === 'REJECT'),
+  ),
+)
+/** 已经问过并且用户选了继续：同一次答题不再重复问（改过这道题会重新问） */
+let rejectConfirmed = false
+watch(allRejectQ, (q) => { if (!q) rejectConfirmed = false })
+
 async function submit() {
-  if (!allAnswered.value) {
-    const i = questions.value.findIndex((x) => !isAnswered(x, match.answers[x.seq]))
-    showToast('还有题目没有回答')
-    if (i >= 0) jump(i)
+  const gi = firstMissingGroup(groups.value, questions.value, answers.value)
+  if (gi >= 0) {
+    const miss = firstMissing(groups.value[gi]!, questions.value, answers.value)
+    jump(gi)
+    if (miss) warnMissing(miss)
     return
+  }
+  if (allRejectQ.value && !rejectConfirmed) {
+    try {
+      await showConfirmDialog({
+        title: '确认一下',
+        message: '你选了多个不接受，可选的岗位可能很少，要不要调整？',
+        confirmButtonText: '不调整，继续',
+        cancelButtonText: '回去调整',
+      })
+      rejectConfirmed = true
+    } catch {
+      jump(Math.max(0, groups.value.findIndex((g) => g.questions.some((q) => q.seq === allRejectQ.value?.seq))))
+      return
+    }
   }
   analyzing.value = true
   phase.value = 0
@@ -224,7 +366,7 @@ async function submit() {
   }, 520)
   const minWait = new Promise((r) => setTimeout(r, 2300))
   try {
-    // 游客：只看打码预览，不落库；登录用户：正式匹配
+    // 没登录：只看打码预览，不落库；登录用户：正式匹配
     await Promise.all([minWait, isGuest.value ? match.runPreview(channel.submitCode()) : match.runMatch()])
     clearInterval(phaseTimer)
     phase.value = phases.value.length
@@ -242,7 +384,7 @@ async function submit() {
       }
       return
     }
-    await showDialog({ title: '匹配失败', message: errorMessage(e, '网络异常，请稍后重试') })
+    await showDialog({ title: '提交没成功', message: errorMessage(e, '网络不太好，请稍后再试') })
   }
 }
 const progress = computed(() => Math.min(100, Math.round((phase.value / phases.value.length) * 100)))
@@ -259,6 +401,7 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
       <div class="state-block-t">暂不能重新匹配</div>
       <div class="state-block-d">{{ lockText }}</div>
       <van-button v-if="appliedLock" type="primary" @click="router.replace('/reports')">查看我的报名</van-button>
+      <van-button v-else type="primary" @click="router.replace('/')">返回首页</van-button>
     </div>
     <div v-else-if="loading" class="page-state"><van-loading size="28" vertical>题目加载中…</van-loading></div>
     <div v-else-if="loadError" class="state-block">
@@ -268,91 +411,156 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
       <van-button type="primary" @click="load">重新加载</van-button>
     </div>
 
-    <template v-else-if="q">
+    <template v-else-if="group">
       <div class="pad">
-        <div class="prog-t"><b>第 {{ step + 1 }} / {{ total }} 题</b><span>{{ kindText }}</span></div>
+        <div class="prog-t"><b>第 {{ step + 1 }} 题 / 共 {{ total }} 题</b></div>
         <div class="bar prog" role="progressbar" aria-valuemin="0" :aria-valuemax="total" :aria-valuenow="step + 1">
           <i class="sig" :style="{ width: ((step + 1) / total) * 100 + '%' }"></i>
         </div>
 
-        <h1 class="stem">{{ q.stem }}</h1>
-        <p v-if="q.hint" class="stem-d">{{ q.hint }}</p>
+        <section v-for="(q, qi) in shown" :id="`qb-${q.seq}`" :key="q.seq" class="qblock" :data-testid="`q-${q.profileField}`">
+          <component :is="qi === 0 ? 'h1' : 'h2'" class="stem">{{ q.stem }}</component>
+          <p v-if="subHint(q)" class="stem-d">{{ subHint(q) }}</p>
 
-        <!-- 数字题：大输入框 + 加减按钮 -->
-        <div v-if="q.questionType === 'NUMBER'" class="num">
-          <div class="num-row">
-            <button type="button" class="num-btn" aria-label="减一" :disabled="!!numText && Number(numText) <= range.min" @click="bump(-1)">−</button>
-            <label class="num-box" :class="{ err: !!numError }">
-              <input
-                :value="numText"
-                class="num-in"
-                type="tel"
-                inputmode="numeric"
-                maxlength="3"
-                :aria-label="q.stem"
-                placeholder="比如 28"
-                @input="onNumInput(($event.target as HTMLInputElement).value)"
-              />
-              <span v-if="range.unit" class="num-unit">{{ range.unit }}</span>
-            </label>
-            <button type="button" class="num-btn" aria-label="加一" :disabled="!!numText && Number(numText) >= range.max" @click="bump(1)">+</button>
-          </div>
-          <p class="num-tip" :class="{ err: !!numError }">{{ numError || `填 ${range.min}–${range.max} ${range.unit}之间的数` }}</p>
-        </div>
-
-        <!-- 矩阵题：每行一种班次，三个大按钮；选「看情况」可补一句（可不填） -->
-        <div v-else-if="q.questionType === 'MATRIX'" class="mtx">
-          <div v-for="r in q.options" :key="r.code" class="mrow" role="radiogroup" :aria-label="r.label">
-            <div class="mrow-t">{{ r.label }}<span v-if="r.sub" class="sub">{{ r.sub }}</span></div>
-            <div class="mcells">
-              <button
-                v-for="c in MATRIX_COLUMNS"
-                :key="c.value"
-                type="button"
-                class="mcell"
-                role="radio"
-                :aria-checked="picked?.matrix?.[r.code] === c.value"
-                :class="{ sel: picked?.matrix?.[r.code] === c.value }"
-                @click="pickCell(r.code, c.value)"
-              >{{ c.label }}</button>
+          <!-- 数字题：大输入框 + 加减按钮 -->
+          <div v-if="q.questionType === 'NUMBER'" class="num">
+            <div class="num-row">
+              <button type="button" class="num-btn" aria-label="减一" :disabled="!!numText[q.seq] && Number(numText[q.seq]) <= numberRange(q).min" @click="bump(q, -1)">−</button>
+              <label class="num-box" :class="{ err: !!numError(q) }">
+                <input
+                  :value="numText[q.seq]"
+                  class="num-in"
+                  type="tel"
+                  inputmode="numeric"
+                  maxlength="3"
+                  :aria-label="q.stem"
+                  :data-testid="`num-${q.profileField}`"
+                  placeholder="比如 28"
+                  @input="onNumInput(q, ($event.target as HTMLInputElement).value)"
+                />
+                <span v-if="numberRange(q).unit" class="num-unit">{{ numberRange(q).unit }}</span>
+              </label>
+              <button type="button" class="num-btn" aria-label="加一" :disabled="!!numText[q.seq] && Number(numText[q.seq]) >= numberRange(q).max" @click="bump(q, 1)">+</button>
             </div>
+            <p class="num-tip" :class="{ err: !!numError(q) }">{{ numError(q) || `填 ${numberRange(q).min}–${numberRange(q).max} ${numberRange(q).unit}之间的数` }}</p>
+          </div>
+
+          <!-- 矩阵题：每行一个工作条件，三个大按钮；选「看情况」在这一行下面出追问小按钮 -->
+          <div v-else-if="q.questionType === 'MATRIX'" class="mtx">
+            <div v-for="r in q.options" :key="r.code" class="mrow">
+              <div class="mrow-t">{{ r.label }}<span v-if="r.sub" class="sub">{{ r.sub }}</span></div>
+              <div class="mcells" role="radiogroup" :aria-label="r.label">
+                <button
+                  v-for="c in MATRIX_COLUMNS"
+                  :key="c.value"
+                  type="button"
+                  class="mcell"
+                  role="radio"
+                  :data-testid="`mx-${r.code}-${c.value}`"
+                  :aria-checked="answers[q.seq]?.matrix?.[r.code] === c.value"
+                  :class="{ sel: answers[q.seq]?.matrix?.[r.code] === c.value }"
+                  @click="pickCell(q, r.code, c.value)"
+                >{{ c.label }}</button>
+              </div>
+              <template v-if="answers[q.seq]?.matrix?.[r.code] === 'DEPENDS'">
+                <div v-if="followUpOptions(q).length" class="mfollow" role="radiogroup" :aria-label="`${r.label}：${followUp(q)}`">
+                  <p class="mfollow-t">{{ followUp(q) }}</p>
+                  <div class="mfollow-opts">
+                    <button
+                      v-for="f in followUpOptions(q)"
+                      :key="f.code"
+                      type="button"
+                      class="mfo"
+                      role="radio"
+                      :data-testid="`fu-${r.code}-${f.code}`"
+                      :aria-checked="answers[q.seq]?.notes?.[r.code] === f.code"
+                      :class="{ sel: answers[q.seq]?.notes?.[r.code] === f.code }"
+                      @click="setNote(q, r.code, f.code)"
+                    >{{ f.label }}</button>
+                  </div>
+                </div>
+                <van-field
+                  v-else
+                  :model-value="answers[q.seq]?.notes?.[r.code] ?? ''"
+                  class="mnote"
+                  :placeholder="`${followUp(q)}（可不填）`"
+                  :maxlength="NOTE_MAX"
+                  :border="false"
+                  @update:model-value="(v: string) => setNote(q, r.code, v)"
+                />
+              </template>
+            </div>
+          </div>
+
+          <!-- 区域题：点开选 省 / 市 / 区县；选好后可以再填镇 / 街道（可不填） -->
+          <div v-else-if="q.questionType === 'AREA'" class="opts">
+            <button type="button" class="qopt area-btn" :class="{ sel: !!areaOf(q) }" data-testid="area-open" @click="openArea(q)">
+              <IconMapPin :size="20" />
+              <span class="flex1">
+                {{ areaText(q) || '点这里选 省 / 市 / 区县' }}
+                <span v-if="areaOf(q)" class="sub">点一下可以重新选</span>
+              </span>
+              <van-loading v-if="areaLoading" size="18" />
+              <IconChevronRight v-else :size="20" />
+            </button>
             <van-field
-              v-if="picked?.matrix?.[r.code] === 'DEPENDS'"
-              :model-value="picked?.notes?.[r.code] ?? ''"
-              class="mnote"
-              :placeholder="`${followUp}（可不填）`"
-              :maxlength="NOTE_MAX"
+              v-if="areaOf(q)"
+              :model-value="areaOf(q)?.town ?? ''"
+              class="town"
+              placeholder="镇 / 街道，可以不填"
+              :maxlength="TOWN_MAX"
               :border="false"
-              @update:model-value="(v: string) => setNote(r.code, v)"
+              clearable
+              @update:model-value="(v: string) => setTown(q, v)"
             />
           </div>
-        </div>
 
-        <div v-else class="opts" role="radiogroup" :aria-label="q.stem">
-          <button
-            v-for="o in q.options"
-            :key="o.code"
-            type="button"
-            class="qopt"
-            role="radio"
-            :aria-checked="picked?.code === o.code"
-            :class="{ sel: picked?.code === o.code }"
-            @click="choose(o)"
-          >
-            <span class="flex1">
-              {{ o.label }}
-              <span v-if="o.sub" class="sub">{{ o.sub }}</span>
-              <span v-if="o.needRegion && picked?.code === o.code && picked.region" class="sub">已选：{{ picked.region }} · 点击修改</span>
-              <span v-else-if="o.needRegion" class="sub">选择后需选择城市</span>
-            </span>
-            <IconCheck v-if="picked?.code === o.code" :size="20" :stroke-width="2.25" />
-          </button>
-        </div>
+          <!-- 多选：单列大按钮 -->
+          <div v-else-if="q.questionType === 'MULTI'" class="opts" role="group" :aria-label="q.stem">
+            <button
+              v-for="o in q.options"
+              :key="o.code"
+              type="button"
+              class="qopt"
+              role="checkbox"
+              :data-testid="`opt-${q.profileField}-${o.code}`"
+              :aria-checked="!!answers[q.seq]?.codes?.includes(o.code)"
+              :class="{ sel: answers[q.seq]?.codes?.includes(o.code) }"
+              @click="toggle(q, o)"
+            >
+              <span class="flex1">{{ o.label }}<span v-if="o.sub" class="sub">{{ o.sub }}</span></span>
+              <IconCheck v-if="answers[q.seq]?.codes?.includes(o.code)" :size="20" :stroke-width="2.25" />
+            </button>
+          </div>
+
+          <!-- 单选：单列大按钮 -->
+          <div v-else class="opts" role="radiogroup" :aria-label="q.stem">
+            <button
+              v-for="o in q.options"
+              :key="o.code"
+              type="button"
+              class="qopt"
+              role="radio"
+              :data-testid="`opt-${q.profileField}-${o.code}`"
+              :aria-checked="answers[q.seq]?.code === o.code"
+              :class="{ sel: answers[q.seq]?.code === o.code }"
+              @click="choose(q, o)"
+            >
+              <span class="flex1">
+                {{ o.label }}
+                <span v-if="o.sub" class="sub">{{ o.sub }}</span>
+                <span v-if="o.needRegion && answers[q.seq]?.code === o.code && answers[q.seq]?.region" class="sub">已选：{{ answers[q.seq]?.region }} · 点击修改</span>
+                <span v-else-if="o.needRegion" class="sub">选择后需选择城市</span>
+              </span>
+              <IconCheck v-if="answers[q.seq]?.code === o.code" :size="20" :stroke-width="2.25" />
+            </button>
+          </div>
+        </section>
 
         <section v-if="answeredChips.length" class="acard answered">
           <div class="acard-hd"><h4>已回答</h4><span class="t-xs">点击可返回修改</span></div>
           <div class="ans">
-            <button v-for="c in answeredChips" :key="c.i" type="button" class="chip-tap" @click="jump(c.i)">
+            <button v-for="c in answeredChips" :key="c.key" type="button" class="chip-tap" @click="jump(c.i)">
               <span class="chip"><IconCheck :size="12" :stroke-width="2.5" />{{ c.text }}</span>
             </button>
           </div>
@@ -361,12 +569,27 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
       </div>
 
       <div class="bottom-bar row">
-        <van-button size="large" class="prev" :disabled="step === 0" @click="prev">上一题</van-button>
-        <van-button type="primary" size="large" class="next" :disabled="!done" @click="next">
-          {{ isLast ? '看看有哪些活' : '下一题' }}
+        <van-button size="large" class="prev" data-testid="quiz-prev" :disabled="step === 0" @click="prev">上一步</van-button>
+        <van-button type="primary" size="large" class="next" data-testid="quiz-next" @click="next">
+          {{ isLast ? '看看有哪些活' : '下一步' }}
         </van-button>
       </div>
     </template>
+
+    <van-popup v-model:show="areaShow" round position="bottom" teleport="body" :close-on-popstate="true">
+      <van-cascader
+        v-model="areaValue"
+        class="area-pick"
+        title="你现在住哪儿"
+        placeholder="请选择"
+        :options="areaOptions"
+        @close="areaShow = false"
+        @finish="onAreaFinish"
+      >
+        <template #option="{ option }"><span :data-area="option.value">{{ option.text }}</span></template>
+      </van-cascader>
+      <div class="page-bottom-gap"></div>
+    </van-popup>
 
     <van-popup v-model:show="cityShow" round position="bottom" teleport="body" :close-on-popstate="true">
       <van-picker v-model="cityValues" title="选择你想去的城市" :columns="CITY_COLUMNS" @confirm="onCityConfirm" @cancel="cityShow = false">
@@ -389,7 +612,7 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
           </li>
         </ul>
         <div class="bar a-bar"><i class="sig" :style="{ width: progress + '%' }"></i></div>
-        <div class="row-b a-foot"><span>马上就好</span><span>{{ progress }}%</span></div>
+        <div class="row-b a-foot"><span>稍等一下</span><span>{{ progress }}%</span></div>
         </div>
       </div>
     </transition>
@@ -401,14 +624,21 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
 .prog-t { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); font-size: var(--font-size-aux); color: var(--text-3); }
 .prog-t b { font-size: var(--font-size-body); font-weight: var(--font-weight-medium); color: var(--text-1); }
 .prog { height: 4px; margin-top: var(--space-2); background: var(--border); }
-.stem { margin-top: var(--space-6); font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); line-height: 26px; color: var(--text-1); }
+/* 一屏里的几行小题：第二行起上面留一条分隔线；滚动定位时让开顶栏 */
+.qblock { margin-top: var(--space-6); scroll-margin-top: calc(var(--van-nav-bar-height) + env(safe-area-inset-top) + var(--space-3)); }
+.qblock + .qblock { padding-top: var(--space-5); border-top: 1px solid var(--divider); }
+.stem { font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); line-height: 26px; color: var(--text-1); }
 .stem-d { margin-top: var(--space-1); font-size: var(--font-size-aux); line-height: 20px; color: var(--text-3); }
 .opts { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
 .sub { display: block; font-size: var(--font-size-aux); font-weight: var(--font-weight-regular); line-height: 20px; color: var(--text-3); }
 .qopt.sel .sub { color: var(--primary-text); }
-.answered { margin-top: var(--space-4); }
+.area-btn > svg { color: var(--text-3); }
+.area-btn.sel > svg { color: var(--primary); }
+.town { min-height: 52px; padding: var(--space-3) var(--space-4); align-items: center; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg-card); font-size: var(--font-size-section); }
+.answered { margin-top: var(--space-6); }
 .answered .acard-hd { margin-bottom: 0; }
 .ans { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
+.ans .chip { text-align: left; }
 .bottom-bar { gap: var(--space-3); }
 .prev { flex: 1; }
 .next { flex: 2; }
@@ -431,8 +661,17 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
 .mcell { min-height: 48px; padding: 0 var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg-card); font-size: var(--font-size-body); font-weight: var(--font-weight-medium); color: var(--text-1); }
 .mcell:active { background: var(--bg-hover); }
 .mcell.sel { border-color: var(--primary); background: var(--primary-bg); color: var(--primary-text); }
+/* 「看情况」的追问：两列小按钮（高度仍不低于 44px） */
+.mfollow { margin-top: var(--space-3); padding: var(--space-3); border-radius: var(--radius-control); background: var(--bg-page); }
+.mfollow-t { font-size: var(--font-size-aux); line-height: 20px; color: var(--text-2); }
+.mfollow-opts { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
+.mfo { min-height: 44px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg-card); font-size: var(--font-size-body); color: var(--text-1); }
+.mfo:active { background: var(--bg-hover); }
+.mfo.sel { border-color: var(--primary); background: var(--primary-bg); color: var(--primary-text); font-weight: var(--font-weight-medium); }
 .mnote { margin-top: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--bg-page); }
 .city-tip { padding: var(--space-1) var(--space-4) var(--space-2); font-size: var(--font-size-aux); line-height: 20px; color: var(--text-3); text-align: center; }
+/* 地区点选：每一行高一点，好点 */
+.area-pick :deep(.van-cascader__option) { min-height: 48px; font-size: var(--font-size-section); }
 
 /* 提交中：盖住题目和底部栏（顶栏留着），浅灰底上一张白卡片，逐步显示匹配进度 */
 .analyzing { position: fixed; inset: 0; z-index: 45; max-width: 750px; margin: 0 auto; padding: calc(var(--van-nav-bar-height) + env(safe-area-inset-top) + var(--space-4)) var(--space-page) 0; background: var(--bg-page); }

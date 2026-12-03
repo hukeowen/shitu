@@ -9,38 +9,6 @@ export function fmtSalary(min: number, max: number): string {
   return fmtMoney(max || min)
 }
 
-/** 匹配度取整（后端为 0–100 的小数） */
-export function fmtScore(score: number): number {
-  return Math.round(Number(score))
-}
-
-/** 匹配度达到 80% 才显示百分比（D-39） */
-export function scoreVisible(score: number): boolean {
-  return fmtScore(score) >= 80
-}
-
-/** 吃住标签：包吃 / 包住 N 人间 / 空调 / 独卫 */
-export function dormChips(j: {
-  mealProvided: boolean
-  dormProvided: boolean
-  dormRoomSize?: number
-  dormAircon?: boolean
-  dormPrivateBath?: boolean
-}): string[] {
-  const out: string[] = []
-  if (j.mealProvided && j.dormProvided) out.push('包吃包住')
-  else if (j.mealProvided) out.push('包吃')
-  else if (j.dormProvided) out.push('包住')
-  if (j.dormProvided) {
-    if (j.dormRoomSize) out.push(`${j.dormRoomSize} 人间`)
-    if (j.dormAircon) out.push('空调')
-    if (j.dormPrivateBath) out.push('独立卫浴')
-  } else {
-    out.push('不包住')
-  }
-  return out
-}
-
 /** 后端的自由文本（职责 / 福利）按换行或中文分号拆成多条 */
 export function splitLines(s: string | null | undefined, extra = false): string[] {
   if (!s) return []

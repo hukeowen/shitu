@@ -199,6 +199,7 @@ watch(active, (t) => {
       <section class="blk">
         <h4 class="blk-t">画像摘要</h4>
         <p class="para">{{ row.profileSummary }}</p>
+        <p class="hint">最低工资要求只用于系统匹配，这里不显示金额。</p>
         <div v-if="!row.allowedActions.length" class="notice-bar readonly">
           <IconInfo :size="16" class="notice-bar-i" />
           <span>{{ ['OPEN', 'CONTACTED', 'RECOMMENDED'].includes(row.status) ? '当前角色只读：二次推荐由人才经纪人操作，释放由经纪人或驻场操作。' : '工单已结束。' }}</span>
@@ -231,7 +232,7 @@ watch(active, (t) => {
                     <div class="hint code">{{ r.jobId }}</div>
                   </div>
                   <div class="rec-score">
-                    <b class="score" :class="scoreTone(r.matchScore)">{{ pct(r.matchScore) }}%</b>
+                    <b class="score" :class="scoreTone(r.matchScore)">{{ pct(r.matchScore) }} 分</b>
                     <div class="hint">匹配度</div>
                   </div>
                 </div>
@@ -265,9 +266,10 @@ watch(active, (t) => {
               </el-form-item>
               <div v-if="selectedJob" class="jobcard">
                 <div class="tags">
-                  <span class="status-tag">{{ salaryRange(selectedJob.salaryMin, selectedJob.salaryMax) }} 元/月</span>
+                  <span class="status-tag">到手 {{ salaryRange(selectedJob.salaryMin, selectedJob.salaryMax) }} 元/月</span>
                   <span class="status-tag">{{ label('ShiftType', selectedJob.shiftType) }}</span>
-                  <span class="status-tag">{{ selectedJob.mealProvided ? '包吃' : '不包吃' }} · {{ selectedJob.dormProvided ? '包住' : '不包住' }}</span>
+                  <span v-if="selectedJob.dormType" class="status-tag">{{ label('DormType', selectedJob.dormType) }}</span>
+                  <span v-if="selectedJob.mealType" class="status-tag">{{ label('MealType', selectedJob.mealType) }}</span>
                   <span class="status-tag">剩余 {{ selectedJob.quotaRemaining }} 名额</span>
                 </div>
                 <div class="hint">{{ selectedJob.clientName }} · {{ selectedJob.city }}</div>

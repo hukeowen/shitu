@@ -41,7 +41,40 @@ export type MemberStatus = 'NORMAL' | 'DISABLED'
 export type ProjectStatus = 'ACTIVE' | 'CLOSED'
 export type ClientContractStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
 export type JobStatus = 'PENDING_AUDIT' | 'REJECTED' | 'RECRUITING' | 'PAUSED' | 'OFFLINE' | 'FORCE_OFFLINE'
-export type JobType = 'ELECTRONICS' | 'GENERAL' | 'WAREHOUSE' | 'MACHINING' | 'QC'
+/**
+ * 工种（D-65 扩充为 12 个，中文名取字典 JobType）：电子厂组装 / 包装、普工、汽配 / 机械操作、质检 / 品管、食品加工、
+ * 物流分拣、仓库 / 叉车、餐饮服务、保洁 / 保安、建筑 / 装修、纺织 / 服装、其他。
+ */
+export type JobType =
+  | 'ELECTRONICS'
+  | 'GENERAL'
+  | 'MACHINING'
+  | 'QC'
+  | 'FOOD'
+  | 'LOGISTICS'
+  | 'WAREHOUSE'
+  | 'CATERING'
+  | 'CLEANING_SECURITY'
+  | 'CONSTRUCTION'
+  | 'TEXTILE'
+  | 'OTHER'
+// ---- D-65 岗位结构化标签（中文名都在字典里，同名） ----
+/** 站坐：站班 / 坐班 / 站坐结合 */
+export type StandType = 'STAND' | 'SIT' | 'MIXED'
+/** 体力强度：轻 / 中 / 重 */
+export type PhysicalLevel = 'LOW' | 'MEDIUM' | 'HIGH'
+/** 加班要求：不加班 / 偶尔加班 / 每天加班约 2 小时 / 周末加班 / 加班较多 */
+export type OvertimeReq = 'NONE' | 'OCCASIONAL' | 'DAILY_2H' | 'WEEKEND' | 'HIGH'
+/** 住宿条件：不提供 / 提供（不收费）/ 提供（收费）/ 不提供宿舍但有租房补助 / 待确认 */
+export type DormType = 'NONE' | 'PROVIDED_FREE' | 'PROVIDED_PAID' | 'SUBSIDY' | 'UNKNOWN'
+/** 餐饮条件：不提供 / 提供工作餐 / 有餐费补助 / 有食堂（自费）/ 待确认 */
+export type MealType = 'NONE' | 'FREE_MEAL' | 'MEAL_SUBSIDY' | 'CANTEEN' | 'UNKNOWN'
+/** 最晚到岗要求：急招（随时到岗）/ 一周内 / 一个月内 / 可协商 */
+export type LatestArrival = 'ANYTIME' | 'WITHIN_WEEK' | 'WITHIN_MONTH' | 'FLEXIBLE'
+/** 发薪方式：日结 / 周结 / 月结 / 混合 */
+export type PayFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'MIXED'
+/** 薪资结构的组成部分（多选，只说明由哪几部分组成，不含金额）：底薪 / 计件 / 加班费 / 夜班津贴 / 绩效 / 全勤 */
+export type SalaryPart = 'BASE' | 'PIECE' | 'OVERTIME' | 'NIGHT_ALLOWANCE' | 'PERFORMANCE' | 'ATTENDANCE'
 export type ShiftType = 'DAY' | 'NIGHT' | 'TWO_SHIFT' | 'LONG_DAY'
 /** 公司后台岗位按钮 */
 export type JobTenantAction = 'EDIT' | 'QUOTA' | 'PAUSE' | 'RESUME' | 'OFFLINE'
@@ -251,19 +284,39 @@ export interface JobView {
   clientId: string
   clientName?: string
   title: string
+  /** 主工种 = jobTags[0]（兼容旧页面；新页面请用 jobTags） */
   jobType: JobType
+  /** 工种标签（1–5 个） */
+  jobTags: JobType[]
   factoryJob: boolean
+  /** 月综合到手工资区间 */
   salaryMin: number
   salaryMax: number
+  payFrequency?: PayFrequency
+  /** 薪资结构（旧岗位迁移后为空数组，编辑时必须补） */
+  salaryStructure: SalaryPart[]
   shiftType: ShiftType
+  standType?: StandType
+  physicalLevel?: PhysicalLevel
+  overtimeReq?: OvertimeReq
+  dormType?: DormType
+  /** 由 dormType 推出：PROVIDED_FREE / PROVIDED_PAID 为 true（只读） */
   dormProvided: boolean
   dormRoomSize?: number
   dormAircon?: boolean
   dormPrivateBath?: boolean
+  mealType?: MealType
+  /** 由 mealType 推出：FREE_MEAL 为 true（只读） */
   mealProvided: boolean
   minWorkYears: number
+  /** 年龄要求 18–60 */
   ageMin: number
   ageMax: number
+  latestArrival?: LatestArrival
+  newbieFriendly?: boolean
+  trainingProvided?: boolean
+  /** 结构化标签是否齐全；false 的岗位不进推荐池（只可能出现在迁移前的旧数据上） */
+  tagsComplete: boolean
   duties: string
   benefits?: string
   requiredDocuments?: string[]
@@ -284,22 +337,42 @@ export interface JobView {
   allowedActions: string[]
 }
 
+/**
+ * 建岗 / 编辑岗位（D-65）。结构化标签全部必填，缺任意一项后端拒绝（JOB_FIELD_INVALID），
+ * message 形如「岗位标签还没填完整，缺：站坐类型、最晚到岗要求。补齐后才能提交审核」，直接展示即可。
+ * 其它校验：salaryMin ≤ salaryMax；ageMin ≤ ageMax 且都在 18–60（不传默认 18 / 45）。
+ * 不再接收 dormProvided / mealProvided（由 dormType / mealType 推出）。
+ */
 export interface JobRequest {
   projectId: string
   title: string
-  jobType: JobType
+  /** 工种标签，1–5 个；第一个作为主工种 */
+  jobTags: JobType[]
+  /** @deprecated 兼容旧页面：没传 jobTags 时当作唯一的工种标签 */
+  jobType?: JobType
   factoryJob?: boolean
+  /** 月综合到手工资区间（元） */
   salaryMin: number
   salaryMax: number
+  payFrequency: PayFrequency
+  /** 至少选 1 项 */
+  salaryStructure: SalaryPart[]
   shiftType: ShiftType
-  dormProvided?: boolean
+  standType: StandType
+  physicalLevel: PhysicalLevel
+  overtimeReq: OvertimeReq
+  dormType: DormType
+  /** dormType 为 PROVIDED_FREE / PROVIDED_PAID 时才有意义 */
   dormRoomSize?: number
   dormAircon?: boolean
   dormPrivateBath?: boolean
-  mealProvided?: boolean
+  mealType: MealType
   minWorkYears?: number
   ageMin?: number
   ageMax?: number
+  latestArrival: LatestArrival
+  newbieFriendly: boolean
+  trainingProvided: boolean
   duties: string
   benefits?: string
   requiredDocuments?: string[]
@@ -381,33 +454,71 @@ export interface QuizOption {
   value?: string
   min?: number
   max?: number
-  /** 选中后需要选择城市（地域锁定题） */
+  /** 选中后需要选择城市（旧题库的地域锁定题） */
   needRegion?: boolean
 }
 
-/** JUDGE 判断题 / CHOICE 选择题 / NUMBER 数字题（年龄）/ MATRIX 矩阵题（班次 接受 / 不接受 / 看情况） */
-export type QuizQuestionType = 'JUDGE' | 'CHOICE' | 'NUMBER' | 'MATRIX'
+/**
+ * JUDGE 判断题 / CHOICE 单选 / NUMBER 数字题（年龄）/ MATRIX 矩阵题（每行 接受 / 不接受 / 看情况）/
+ * MULTI 多选（工种）/ AREA 区域选择（省、市、区县必选，镇街选填）。
+ */
+export type QuizQuestionType = 'JUDGE' | 'CHOICE' | 'NUMBER' | 'MATRIX' | 'MULTI' | 'AREA'
 
 /** 矩阵题固定三列 */
 export type MatrixChoice = 'ACCEPT' | 'REJECT' | 'DEPENDS'
 
-/** 题型参数：数字题 min / max / unit；矩阵题 followUp（选「看情况」时的追问） */
-export interface QuizQuestionConfig {
-  min?: number
-  max?: number
-  unit?: string
-  followUp?: string
+/**
+ * 这一行小题什么时候出现：前面 profileField = field 的那道题，
+ * 选中了 codes 里的任意一个（codes 有值时），并且没有选 notCodes 里的任何一个（notCodes 有值时）。
+ * 不出现的小题不用答，带了答案后端也会忽略。
+ */
+export interface QuizShowIf {
+  field: string
+  codes?: string[] | null
+  notCodes?: string[] | null
 }
 
+/**
+ * 题型参数。
+ * - NUMBER：min / max / unit
+ * - MATRIX：followUp（某行选「看情况」时的追问题干）+ followUpOptions（追问的固定选项，不让用户打字）
+ * - MULTI：maxPick（最多选几个，空 = 不限）、exclusive（互斥选项编码：选了它就不能再选别的）、
+ *   dynamic = 'JOB_TAGS' 表示选项里的工种由后端按「当前有在招岗位的工种」生成（求职者题库接口已拼好，前端照 options 渲染即可）
+ * - 任意题型：showIf（追问小题的出现条件）
+ */
+export interface QuizQuestionConfig {
+  min?: number | null
+  max?: number | null
+  unit?: string | null
+  followUp?: string | null
+  followUpOptions?: { code: string; label: string }[] | null
+  maxPick?: number | null
+  exclusive?: string[] | null
+  showIf?: QuizShowIf | null
+  dynamic?: 'JOB_TAGS' | null
+}
+
+/**
+ * 题库里的一行小题。题库 v3（D-65）一共 7 道大题、12 行小题：同一个 groupNo 的几行放在同一页；
+ * 页码 / 进度按 groupNo 算（「第 3 / 7 题」），答案按行的 seq 提交。
+ */
 export interface QuizQuestion {
+  /** 行号（答案里的 seq） */
   seq: number
+  /** 大题号 1–7；旧题库等于 seq。保存草稿时可不传（按 seq） */
+  groupNo?: number | null
   questionType: QuizQuestionType
   stem: string
   hint?: string
+  /**
+   * 画像字段。题库 v3：job_history 做过的工种 / job_reject 绝对不做的工种 / last_salary 上一份到手 / salary_floor 最低到手 /
+   * current_area 现居区域 / commute 通勤 / commute_cond 通勤追问 / relocate 外派范围 / age 年龄 /
+   * work_conditions 六项条件 / living_plan 居住 / available_time 到岗。中文名见字典 QuizProfileField。
+   */
   profileField: string
   /** HARD_FILTER 硬过滤 / SOFT_WEIGHT 软打分 */
   matchRole: 'HARD_FILTER' | 'SOFT_WEIGHT'
-  /** 单选题的选项；矩阵题的行（value 为班次）；数字题为空 */
+  /** 单选 / 多选题的选项；矩阵题的行；数字题、区域题为空数组 */
   options: QuizOption[]
   config?: QuizQuestionConfig | null
 }
@@ -420,18 +531,50 @@ export interface QuizView {
   questions: QuizQuestion[]
 }
 
+/** 区域题的答案：省、市、区县必填，镇街选填（≤ 30 字） */
+export interface QuizAreaAnswer {
+  province: string
+  city: string
+  district: string
+  town?: string | null
+}
+
+/**
+ * 一行小题的答案，按题型填对应字段。没出现的追问小题（showIf 不满足）不要提交。
+ * 校验失败返回 SYS_4000，message 是可以直接给用户看的中文（如「还有 2 道题没答完（第 2、6 题）」「第 1 题最多选 3 个」）。
+ */
 export interface QuizAnswer {
   seq: number
   /** 单选题的选项编码 */
   code?: string
-  /** 地域锁定题选「是」时的城市 */
+  /** 多选题选中的选项编码 */
+  codes?: string[]
+  /** 区域题 */
+  area?: QuizAreaAnswer
+  /** 旧题库地域锁定题选「是」时的城市（v3 不用） */
   region?: string
   /** 数字题 */
   number?: number
-  /** 矩阵题：行编码 → 接受 / 不接受 / 看情况 */
+  /** 矩阵题：行编码 → 接受 / 不接受 / 看情况（每行都要选） */
   matrix?: Record<string, MatrixChoice>
-  /** 矩阵题选「看情况」时的补充（可不填，≤ 50 字） */
+  /** 矩阵题选「看情况」的行 → 追问选项编码（followUpOptions 里的 code；不传按 UNCLEAR「说不清」） */
   notes?: Record<string, string>
+}
+
+/** 求职者看到的三档匹配度（不展示数字）：较高 / 中等 / 一般。中文名见字典 MatchLevel */
+export type MatchLevel = 'HIGH' | 'MEDIUM' | 'LOW'
+
+/** 岗位事实标签（只描述事实，不带金额）；取值的中文名都在字典里 */
+export interface JobFacts {
+  shiftType?: ShiftType
+  standType?: StandType
+  physicalLevel?: PhysicalLevel
+  overtimeReq?: OvertimeReq
+  dormType?: DormType
+  mealType?: MealType
+  payFrequency?: PayFrequency
+  newbieFriendly?: boolean
+  trainingProvided?: boolean
 }
 
 export interface MatchResultCard {
@@ -440,31 +583,39 @@ export interface MatchResultCard {
   title: string
   companyName?: string
   city?: string
+  district?: string
   address?: string
-  /** 匹配度 0–100（只返回 ≥ 80 的） */
-  matchScore: number
+  /** 三档匹配度。D-65：求职者接口不再返回数字匹配分（原 matchScore 字段已删除） */
+  matchLevel: MatchLevel
+  /** 月综合到手工资区间（岗位自己填的事实） */
   salaryMin: number
   salaryMax: number
-  shiftType: ShiftType
+  /** 岗位事实标签（班次从这里取，原顶层 shiftType 已移入） */
+  facts: JobFacts
   dormProvided: boolean
   dormRoomSize?: number
   dormAircon?: boolean
   mealProvided: boolean
   quotaRemaining: number
-  /** 推荐理由，如「工种对口 · 月薪 5500–6800 元 · 包吃住 4 人间有空调」 */
+  /** 为什么推荐：一段完整的话，原样展示 */
   reason: string
+  /** 风险提示：至少 1 句、最多 4 句，原样展示 */
+  risks: string[]
+  /** 这条结果涉及的默认策略说明（可能为空数组） */
+  defaultNotes: string[]
 }
 
 export interface MatchOutcome {
   sessionId: string
   scope: MatchScope
-  /** false = 没有匹配度 ≥ 80% 的岗位：私域已转人才经纪人；公域提示调整条件重新匹配 */
+  /** false = 没有达到展示线的岗位（results 为空，不展示虚假推荐）：私域已转人才经纪人；公域提示调整条件重新匹配 */
   matched: boolean
+  /** 最多 3 个，同一项目最多 2 个 */
   results: MatchResultCard[]
   engineVersion: number
   quizVersion: number
-  /** 没问期望工资：工资按岗位到手工资高低排位（结果页小字说明） */
-  salaryByRank: boolean
+  /** 本次匹配用到的默认策略说明（如「先按新手友好岗位推荐，后续可根据报名反馈调整。」），结果页统一展示一次；结果为空时也可能有 */
+  defaultNotes: string[]
 }
 
 /** 游客预览卡片：不含岗位编号、公司名称、地址（D-62 先答题后登录） */
@@ -475,9 +626,13 @@ export interface MatchPreviewCard {
   salaryMax: number
   city?: string
   district?: string
+  matchLevel: MatchLevel
+  facts: JobFacts
   mealProvided: boolean
   dormProvided: boolean
   reason: string
+  risks: string[]
+  defaultNotes: string[]
   /** 如「昆山一家劳务公司」 */
   companyHint: string
 }
@@ -487,8 +642,9 @@ export interface MatchPreviewOutcome {
   /** 按渠道码所属公司的岗位预览（否则全平台） */
   privateScope: boolean
   results: MatchPreviewCard[]
-  salaryByRank: boolean
   quizVersion: number
+  /** 本次匹配用到的默认策略说明（同 MatchOutcome.defaultNotes） */
+  defaultNotes: string[]
 }
 
 export interface SeekerJobDetail {
@@ -498,10 +654,19 @@ export interface SeekerJobDetail {
   projectName?: string
   city?: string
   address?: string
+  /** 主工种 */
   jobType: JobType
+  /** 工种标签 */
+  jobTags: JobType[]
   shiftType: ShiftType
+  /** 月综合到手工资区间 */
   salaryMin: number
   salaryMax: number
+  /** 薪资结构：只说明由哪几部分组成，不含金额 */
+  salaryStructure: SalaryPart[]
+  /** 岗位事实标签：只展示事实，不要自己拼「包吃住」之类的承诺性说法 */
+  facts: JobFacts
+  latestArrival?: LatestArrival
   dormProvided: boolean
   dormRoomSize?: number
   dormAircon?: boolean
@@ -648,6 +813,10 @@ export interface IncidentRow {
 
 /** 求职者画像（M-04）：只含本公司的岗位与报名 */
 export interface ApplicationInsight {
+  /**
+   * 画像标签（D-65，每条一句，原样展示）：做过 / 绝对不做的工种、上一份到手档位、最低工资要求是否不确定（不给金额）、
+   * 现居区域、通勤接受度、六项条件接受度、居住安排、到岗时间。不含年龄。旧会话按旧口径输出。
+   */
   profileTags: string[]
   matchRecords: {
     matchedAt: string
@@ -912,7 +1081,9 @@ export interface BrokerCaseRow {
 export interface BrokerReport {
   id: number
   caseId: number
+  /** 画像摘要（D-65 口径同 ApplicationInsight.profileTags，用「；」连接）+ 入池原因；不含工资底线金额和年龄 */
   summary: string
+  /** 企业侧保留数字匹配分（平台内部参考，不要展示给求职者） */
   recommendations: { jobId: string; title: string; matchScore: number; reason: string }[]
   generator: 'TEMPLATE' | 'LLM'
   createdAt: string
@@ -1430,7 +1601,16 @@ export interface AdvanceDetail {
 // ---------------------------------------------------------------- 平台中台：引擎参数 / 实名风控 / 通知模板（P-13 / P-14 / P-16）
 export type VersionStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED'
 
-/** config 结构与后端 EngineConfig 一致（factorWeights / distanceScore / decay / credit / penalty / quota / newJobBoost …） */
+/**
+ * config 结构与后端 EngineConfig 一致。D-65 打分规则 v2 起：
+ * - factorWeights：{ salary 30, jobType 20, commute 15, conditions 15, living 10, arrival 10 }，六项之和必须 = 100
+ *   （旧版本的 distance / shift / dorm / experience 读出来时已换成新名字）
+ * - displayThreshold 展示线（60）、resultCount（3）、maxPerProject 同项目最多几个（2）、maxPerCompanyPublic 公域同公司最多几个
+ * - levelHigh（85）/ levelMedium（70）：三档匹配度分界
+ * - adjust 运营微调：{ maxTotal 5, lowQuotaMax 3, lowQuotaBonus 2, longPostDays 30, longPostBonus 1, highCreditMin 90,
+ *   highCreditBonus 1, lowCreditBelow 60, lowCreditPenalty 2, creditBlockBelow 30, noComplaintBonus 1, complaintPenalty 1, complaintBlockAt 3 }
+ * - distanceScore / decay / lowConversion / credit / penalty / quota / newJobBoost：岗位权重用，岗位权重不再参与排序，只有 ≤ 0 时不推荐
+ */
 export interface EngineVersion {
   versionId: number
   status: VersionStatus

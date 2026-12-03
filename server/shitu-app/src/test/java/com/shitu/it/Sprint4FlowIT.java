@@ -153,7 +153,10 @@ class Sprint4FlowIT extends FlowItSupport {
         long caseId = row.get("id").asLong();
         assertThat(data(call(post("/api/v1/tenant/broker/cases/" + caseId + "/contact"), broker, null)).get("status").asText()).isEqualTo("CONTACTED");
         var report = data(call(post("/api/v1/tenant/broker/cases/" + caseId + "/report"), broker, null));
-        assertThat(report.get("summary").asText()).contains("不接受进厂");
+        // D-65 企业侧画像摘要：有工种排除、档位，没有底线金额和年龄
+        assertThat(report.get("summary").asText()).contains("绝对不做：电子厂组装 / 包装").contains("上一份到手：5000—6000")
+                .contains("最低工资要求：已填（金额不展示）").contains("入池原因：匹配度不足自动转入")
+                .doesNotContain("5001").doesNotContain("岁").doesNotContain("80%");
         assertThat(report.get("recommendations").toString()).contains(job);
         assertThat(code(call(get("/api/v1/seeker/jobs/" + job), s1, null))).as("推荐前不在结果中").isEqualTo("APP_4004");
         assertThat(status(post("/api/v1/tenant/broker/cases/" + caseId + "/recommend"), c.site(), Map.of("jobId", job))).isEqualTo(403);
@@ -256,12 +259,11 @@ class Sprint4FlowIT extends FlowItSupport {
     record JsonNodeHolder(com.fasterxml.jackson.databind.JsonNode n) {
     }
 
-    /** 不接受进厂：演示与测试岗位都是进厂岗位，全部被硬过滤 → 匹配不足。 */
+    /** 绝对不做电子厂：本公司的岗位都是电子厂工种，全部被硬过滤 → 匹配不足。 */
     private Map<String, Object> badAnswers() {
-        return Map.of("answers", java.util.List.of(
-                Map.of("seq", 1, "code", "C"), Map.of("seq", 2, "code", "A", "region", city), Map.of("seq", 3, "code", "A"),
-                Map.of("seq", 4, "number", 30), Map.of("seq", 5, "matrix", SHIFT_OK), Map.of("seq", 6, "code", "A"),
-                Map.of("seq", 7, "code", "C")));
+        java.util.List<Map<String, Object>> a = v3Answers(city, 1, Map.of("seq", 1, "codes", java.util.List.of("GENERAL")));
+        a.replaceAll(x -> ((Integer) x.get("seq")) == 2 ? Map.of("seq", 2, "codes", java.util.List.of("ELECTRONICS")) : x);
+        return Map.of("answers", a);
     }
 
     record JsonUser(String id) {

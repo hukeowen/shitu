@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   errorMessage,
@@ -16,6 +16,7 @@ import DictTag from '@/components/DictTag.vue'
 import { boxSubmit, isBlocked, isNetwork } from '@/composables/boxSubmit'
 import { useMeStore } from '@/stores/me'
 import { actionsColWidth } from '@/utils/actionsWidth'
+import { areaToPath, loadAreaTree, pathToArea, type AreaNode } from '@/utils/area'
 import { fmtDate } from '@/utils/format'
 
 const emit = defineEmits<{ goContracts: [] }>()
@@ -67,7 +68,38 @@ function reset() {
 // ---------------------------------------------------------------- 新建 / 编辑
 const dialog = reactive({ visible: false, saving: false, seq: 0, editing: null as ProjectView | null, why: '' })
 const formRef = ref<FormInstance>()
-const form = reactive({ name: '', clientId: '', province: '', city: '', district: '', address: '' })
+/** area：省 / 市 / 区县三级路径（D-65：匹配的通勤、外派规则靠项目的省市区，三级都必选） */
+const form = reactive({ name: '', clientId: '', area: [] as string[], address: '' })
+const areaTree = ref<AreaNode[]>([])
+const areaLoading = ref(false)
+const areaError = ref('')
+/** 编辑时原来手填的地点对不上标准区划：把原文写出来，让用户重新选 */
+const areaOld = ref('')
+async function loadArea(p: ProjectView | null) {
+  const seq = dialog.seq
+  areaError.value = ''
+  areaOld.value = ''
+  if (!areaTree.value.length) {
+    areaLoading.value = true
+    try {
+      areaTree.value = await loadAreaTree()
+    } catch {
+      areaError.value = '省市区数据没有加载出来'
+    } finally {
+      areaLoading.value = false
+    }
+  }
+  // 加载期间弹窗已经换了一个项目：不回填
+  if (seq !== dialog.seq || !p || !areaTree.value.length) return
+  const path = areaToPath(areaTree.value, p.province, p.city, p.district)
+  if (path) {
+    form.area = path
+    await nextTick()
+    formRef.value?.clearValidate('area')
+  } else {
+    areaOld.value = location(p)
+  }
+}
 // 保存被后端拒绝后置灰「保存」；改了内容再放开
 watch(form, () => (dialog.why = ''))
 const clientHint = ref<'none' | 'ok' | 'missing' | 'loading'>('none')
@@ -77,28 +109,30 @@ const rules: FormRules = {
     { max: 50, message: '项目名称最多 50 个字', trigger: 'blur' },
   ],
   clientId: [{ required: true, message: '请选择甲方企业', trigger: 'change' }],
-  city: [{ required: true, message: '请填写城市', trigger: 'blur' }],
+  area: [{ required: true, type: 'array', len: 3, message: '请选择省 / 市 / 区县', trigger: 'change' }],
   address: [{ required: true, message: '请填写详细地址', trigger: 'blur' }],
 }
 
 function openCreate() {
   dialog.editing = null
-  Object.assign(form, { name: '', clientId: '', province: '', city: '', district: '', address: '' })
+  Object.assign(form, { name: '', clientId: '', area: [], address: '' })
   clientHint.value = 'none'
   dialog.seq++
   dialog.why = ''
   dialog.visible = true
   formRef.value?.clearValidate()
+  loadArea(null)
 }
 
 function openEdit(p: ProjectView) {
   dialog.editing = p
-  Object.assign(form, { name: p.name, clientId: p.clientId, province: p.province ?? '', city: p.city, district: p.district ?? '', address: p.address })
+  Object.assign(form, { name: p.name, clientId: p.clientId, area: [], address: p.address })
   clientHint.value = p.contractEffective ? 'ok' : 'missing'
   dialog.seq++
   dialog.why = ''
   dialog.visible = true
   formRef.value?.clearValidate()
+  loadArea(p)
 }
 
 async function onClientChange(c: ClientView | undefined) {
@@ -106,7 +140,6 @@ async function onClientChange(c: ClientView | undefined) {
     clientHint.value = 'none'
     return
   }
-  if (!form.city && c.city) form.city = c.city
   clientHint.value = 'loading'
   try {
     const contracts = await tenantApi.contracts(c.clientId)
@@ -122,9 +155,7 @@ async function save() {
   const req: ProjectRequest = {
     name: form.name.trim(),
     clientId: form.clientId,
-    province: form.province.trim() || undefined,
-    city: form.city.trim(),
-    district: form.district.trim() || undefined,
+    ...pathToArea(form.area),
     address: form.address.trim(),
   }
   dialog.saving = true
@@ -280,13 +311,28 @@ defineExpose({ openCreate })
             <span>该甲方暂无审核通过且在有效期内的合作合同：项目可以创建，但需上传合同并审核通过后才能发布岗位。</span>
           </div>
         </el-form-item>
-        <div class="place">
-          <el-form-item label="省份" label-width="90px"><el-input v-model="form.province" maxlength="20" placeholder="选填" /></el-form-item>
-          <el-form-item label="城市" prop="city" label-width="58px"><el-input v-model="form.city" maxlength="20" placeholder="如：苏州" /></el-form-item>
-          <el-form-item label="区县" label-width="48px"><el-input v-model="form.district" maxlength="20" placeholder="如：昆山" /></el-form-item>
-        </div>
+        <el-form-item label="工作区域" prop="area">
+          <el-cascader
+            v-model="form.area"
+            :options="areaTree"
+            filterable
+            clearable
+            :placeholder="areaLoading ? '省市区数据加载中…' : '选择省 / 市 / 区县'"
+            :disabled="areaLoading || !!areaError"
+            style="width: 100%"
+          />
+          <div v-if="areaError" class="hint">
+            <span class="blocked-why">{{ areaError }}</span>
+            <el-button link type="primary" @click="loadArea(dialog.editing)">重新加载</el-button>
+          </div>
+          <div v-else-if="areaOld" class="notice-bar notice-bar--warn hint">
+            <IconCircleExclamationPoint :size="16" class="notice-bar-i" />
+            <span>原来填的是「{{ areaOld }}」，和标准的省市区对不上，请重新选一次。</span>
+          </div>
+          <div v-else class="sub lock-tip">省、市、区县都要选。求职者的通勤远近、要不要外派，都按这里算。</div>
+        </el-form-item>
         <el-form-item label="详细地址" prop="address">
-          <el-input v-model="form.address" maxlength="200" placeholder="厂区地址，求职者端用于展示与通勤计算" />
+          <el-input v-model="form.address" maxlength="200" placeholder="厂区地址（门牌号），求职者端展示用" />
         </el-form-item>
       </el-form>
       <p v-if="dialog.why" class="blocked-why" role="alert">{{ dialog.why }}</p>
@@ -310,5 +356,4 @@ defineExpose({ openCreate })
 .notice-bar.hint { width: 100%; }
 /* 「项目创建后不能更换甲方企业」占一整行，和下面的提示隔开 */
 .lock-tip { width: 100%; margin-top: var(--space-1); }
-.place { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--space-2); }
 </style>

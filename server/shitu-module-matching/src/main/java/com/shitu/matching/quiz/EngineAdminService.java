@@ -128,12 +128,28 @@ public class EngineAdminService {
         } catch (Exception e) {
             throw new BizException(ErrorCode.SYS_BAD_REQUEST, "参数结构不正确：" + rootMessage(e));
         }
-        check(c.factorWeights().total() == 100, "六个因子权重之和必须等于 100（当前 " + c.factorWeights().total() + "）");
+        check(c.factorWeights().total() == 100, "六项打分满分之和必须等于 100（当前 " + c.factorWeights().total() + "）");
         EngineConfig.FactorWeights w = c.factorWeights();
-        check(w.jobType() >= 0 && w.salary() >= 0 && w.distance() >= 0 && w.shift() >= 0 && w.dorm() >= 0 && w.experience() >= 0,
+        check(w.jobType() >= 0 && w.salary() >= 0 && w.commute() >= 0 && w.conditions() >= 0 && w.living() >= 0 && w.arrival() >= 0,
                 "因子权重不能为负数");
-        tiers("距离分档", c.distanceScore().stream().map(EngineConfig.DistanceTier::maxKm).toList());
-        c.distanceScore().forEach(t -> check(t.score() >= 0 && t.score() <= 100, "距离得分须在 0–100"));
+        // 距离分档已不再使用（D-65 改为按通勤档位打分）：旧配置里有就按原规则校验，没有也可以
+        if (!c.distanceScore().isEmpty()) {
+            tiers("距离分档", c.distanceScore().stream().map(EngineConfig.DistanceTier::maxKm).toList());
+            c.distanceScore().forEach(t -> check(t.score() >= 0 && t.score() <= 100, "距离得分须在 0–100"));
+        }
+        check(c.maxPerProject() >= 1 && c.maxPerProject() <= 20, "同项目上限须在 1–20");
+        check(c.levelMedium() >= 0 && c.levelMedium() < c.levelHigh() && c.levelHigh() <= 100,
+                "匹配度分界须满足 0 ≤ 中等 < 较高 ≤ 100");
+        EngineConfig.Adjust a = c.adjust();
+        check(a.maxTotal() >= 0 && a.maxTotal() <= 5, "运营微调总分上限须在 0–5（不得压过用户偏好分）");
+        check(a.lowQuotaBonus() >= 0 && a.longPostBonus() >= 0 && a.highCreditBonus() >= 0 && a.lowCreditPenalty() >= 0
+                && a.noComplaintBonus() >= 0 && a.complaintPenalty() >= 0, "运营微调的各项分值不能为负数");
+        check(a.lowQuotaBonus() <= 5 && a.longPostBonus() <= 5 && a.highCreditBonus() <= 5 && a.lowCreditPenalty() <= 5
+                && a.noComplaintBonus() <= 5 && a.complaintPenalty() <= 5, "运营微调的单项分值不超过 5");
+        check(a.lowQuotaMax() >= 0 && a.longPostDays() >= 0, "名额、挂岗天数阈值不能为负数");
+        check(a.creditBlockBelow() >= 0 && a.creditBlockBelow() <= a.lowCreditBelow() && a.lowCreditBelow() <= a.highCreditMin()
+                && a.highCreditMin() <= 100, "诚信分阈值须满足 0 ≤ 不进推荐 ≤ 扣分 ≤ 加分 ≤ 100");
+        check(a.complaintBlockAt() >= 1, "投诉下架阈值至少为 1");
         tiers("挂岗衰减", c.decay().stream().map(EngineConfig.DecayTier::maxDays).toList());
         c.decay().forEach(t -> factor("衰减系数", t.factor(), BigDecimal.ONE));
         check(!c.credit().isEmpty(), "诚信分档至少一档");

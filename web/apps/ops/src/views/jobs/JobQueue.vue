@@ -66,7 +66,9 @@ onMounted(() => list.load())
       <el-table-column label="岗位" min-width="240">
         <template #default="{ row }">
           <span class="link-cell" @click="drawerId = row.jobId">{{ row.title }}</span>
-          <div class="t-xs cell-one">{{ row.jobId }} · {{ label('JobType', row.jobType) }}</div>
+          <div class="t-xs cell-one">{{ row.jobId }} · {{ (row.jobTags?.length ? row.jobTags : [row.jobType]).map((t: string) => label('JobType', t)).join('、') }}</div>
+          <!-- 旧岗位标签没补齐：不进推荐池，等公司编辑补齐 -->
+          <div v-if="row.tagsComplete === false || !row.salaryStructure?.length" class="t-xs"><span class="status-tag status-tag--warning">标签待补全</span></div>
         </template>
       </el-table-column>
       <el-table-column label="发布企业" min-width="120">

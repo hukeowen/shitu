@@ -1,14 +1,50 @@
 /**
  * 匹配引擎参数（P-13）：结构与后端 com.shitu.matching.domain.EngineConfig 一致。
  * 前端校验规则对齐 EngineAdminService.validated()，后端仍会再次校验（SYS_4000 + 中文提示）。
+ *
+ * D-65 打分规则 v2：软打分六项（工资 / 工种 / 通勤 / 班次体力 / 住宿 / 到岗）合计 100 分，再加减运营微调（±5 以内）；
+ * 展示线以下不展示；求职者只看到三档匹配度。原来的岗位权重（挂岗衰减、诚信折扣等）不再参与排序，只有权重 ≤ 0 的岗位不进推荐。
+ * 改版前的历史版本用的是旧字段名（distance / shift / dorm / experience，没有微调和三档分界）：按位置读成新字段，只读展示。
  */
 export interface FactorWeights {
-  jobType: number
   salary: number
-  distance: number
-  shift: number
-  dorm: number
-  experience: number
+  jobType: number
+  commute: number
+  conditions: number
+  living: number
+  arrival: number
+}
+/** 运营微调：各项加减分之和夹在 ±maxTotal 之内 */
+export interface Adjust {
+  maxTotal: number
+  lowQuotaMax: number
+  lowQuotaBonus: number
+  longPostDays: number
+  longPostBonus: number
+  highCreditMin: number
+  highCreditBonus: number
+  lowCreditBelow: number
+  lowCreditPenalty: number
+  creditBlockBelow: number
+  noComplaintBonus: number
+  complaintPenalty: number
+  complaintBlockAt: number
+}
+/** 后端 EngineConfig.Adjust.DEFAULT（旧版本没有微调时用它） */
+export const ADJUST_DEFAULT: Adjust = {
+  maxTotal: 5,
+  lowQuotaMax: 3,
+  lowQuotaBonus: 2,
+  longPostDays: 30,
+  longPostBonus: 1,
+  highCreditMin: 90,
+  highCreditBonus: 1,
+  lowCreditBelow: 60,
+  lowCreditPenalty: 2,
+  creditBlockBelow: 30,
+  noComplaintBonus: 1,
+  complaintPenalty: 1,
+  complaintBlockAt: 3,
 }
 export interface DistanceTier {
   maxKm: number | null
@@ -36,16 +72,27 @@ export interface EngineConfig {
   displayThreshold: number
   resultCount: number
   maxPerCompanyPublic: number
+  /** 同一公司同一项目最多出现几个岗位（旧版本没有时按 2） */
+  maxPerProject: number
+  /** 三档匹配度分界：≥ levelHigh 较高，≥ levelMedium 中等，其余一般（旧版本没有时按 85 / 70） */
+  levelHigh: number
+  levelMedium: number
+  adjust: Adjust
+  /** 改版前的历史版本（旧字段名）：只用于页面提示，不提交 */
+  legacy: boolean
 }
 
-export const FACTORS: { key: keyof FactorWeights; label: string }[] = [
-  { key: 'jobType', label: '工种' },
-  { key: 'salary', label: '薪资' },
-  { key: 'distance', label: '地域距离' },
-  { key: 'shift', label: '班次' },
-  { key: 'dorm', label: '住宿' },
-  { key: 'experience', label: '经验' },
+/** 六项软打分：label 是页面上的名字，desc 说明这一项怎么给分（按原文第二部分第 3 节，分值指默认满分下的得分） */
+export const FACTORS: { key: keyof FactorWeights; label: string; legacyLabel: string; desc: string }[] = [
+  { key: 'salary', label: '工资', legacyLabel: '薪资（旧）', desc: '岗位月综合到手达到求职者的最低要求得满分；低 20% 以内按差距递减，低得更多不推荐；最低要求不确定的给一半分' },
+  { key: 'jobType', label: '工种', legacyLabel: '工种（旧）', desc: '岗位工种他做过得六成，属于他没排除的工种再得四成；没做过的新手遇到新手友好或提供培训的岗位得满分' },
+  { key: 'commute', label: '通勤', legacyLabel: '地域距离（旧）', desc: '在他能接受的通勤范围内得满分；愿意住宿舍且岗位有宿舍得八成；可外派的得约七成；略超出的按超出多少递减' },
+  { key: 'conditions', label: '班次体力', legacyLabel: '班次（旧）', desc: '班次、站坐、加班、体力他都接受得满分；有选「看情况」的得约一半并给风险提示；有不接受的不得分' },
+  { key: 'living', label: '住宿', legacyLabel: '住宿（旧）', desc: '打算住宿舍且岗位有宿舍得满分；住家且通勤合适得八成；租房或没想好、岗位有住宿条件得六成' },
+  { key: 'arrival', label: '到岗', legacyLabel: '经验（旧）', desc: '随时能到岗遇上急招得满分；一周内得八成；一个月内、还不确定得六成' },
 ]
+/** 运营微调的分值项（上限 5）和阈值项 */
+export const ADJUST_BONUS: (keyof Adjust)[] = ['lowQuotaBonus', 'longPostBonus', 'highCreditBonus', 'lowCreditPenalty', 'noComplaintBonus', 'complaintPenalty']
 
 /** 可选段落启用时的默认值（与种子 v1 一致） */
 export const DEFAULTS = {
@@ -70,14 +117,17 @@ export function normalize(raw: Record<string, unknown>): EngineConfig {
   const pe = obj(raw.penalty)
   const qu = obj(raw.quota)
   const nb = obj(raw.newJobBoost)
+  const ad = obj(raw.adjust) ?? {}
+  // 改版前的版本：六项权重用旧名字存，按位置读成新字段（后端 @JsonAlias 也是这么对应的）
+  const legacy = !('commute' in fw) && ('distance' in fw || 'shift' in fw || 'dorm' in fw || 'experience' in fw)
   return {
     factorWeights: {
-      jobType: num(fw.jobType),
       salary: num(fw.salary),
-      distance: num(fw.distance),
-      shift: num(fw.shift),
-      dorm: num(fw.dorm),
-      experience: num(fw.experience),
+      jobType: num(fw.jobType),
+      commute: num(fw.commute ?? fw.distance),
+      conditions: num(fw.conditions ?? fw.shift),
+      living: num(fw.living ?? fw.dorm),
+      arrival: num(fw.arrival ?? fw.experience),
     },
     distanceScore: arr(raw.distanceScore).map((t) => ({ maxKm: numOrNull(t.maxKm), score: num(t.score) })),
     decay: arr(raw.decay).map((t) => ({ maxDays: numOrNull(t.maxDays), factor: num(t.factor) })),
@@ -91,6 +141,11 @@ export function normalize(raw: Record<string, unknown>): EngineConfig {
     displayThreshold: num(raw.displayThreshold),
     resultCount: num(raw.resultCount, 3),
     maxPerCompanyPublic: num(raw.maxPerCompanyPublic, 1),
+    maxPerProject: num(raw.maxPerProject, 2),
+    levelHigh: num(raw.levelHigh, 85),
+    levelMedium: num(raw.levelMedium, 70),
+    adjust: Object.fromEntries(Object.entries(ADJUST_DEFAULT).map(([k, d]) => [k, num(ad[k], d)])) as unknown as Adjust,
+    legacy,
   }
 }
 
@@ -98,9 +153,13 @@ export function normalize(raw: Record<string, unknown>): EngineConfig {
 export function toPayload(c: EngineConfig): Record<string, unknown> {
   const lastNull = <T extends Record<string, unknown>>(list: T[], key: keyof T) =>
     list.map((t, i) => ({ ...t, [key]: i === list.length - 1 ? null : t[key] }))
+  // legacy 只是页面提示用的标记，不提交
+  const { legacy: _legacy, ...rest } = c
   return {
-    ...c,
+    ...rest,
     factorWeights: { ...c.factorWeights },
+    adjust: { ...c.adjust },
+    // 距离分档已不再使用：旧配置里有就原样带回，页面不再编辑
     distanceScore: lastNull(c.distanceScore as unknown as Record<string, unknown>[], 'maxKm'),
     decay: lastNull(c.decay as unknown as Record<string, unknown>[], 'maxDays'),
     credit: [...c.credit].sort((a, b) => b.minScore - a.minScore).map((t) => ({ ...t })),
@@ -134,10 +193,18 @@ const inRange = (v: number | null | undefined, min: number, max: number) => v !=
 export function validate(c: EngineConfig): string[] {
   const out: string[] = []
   const sum = weightSum(c.factorWeights)
-  if (sum !== 100) out.push(`六个因子权重之和必须等于 100（当前 ${sum}）`)
-  if (FACTORS.some((f) => !(c.factorWeights[f.key] >= 0))) out.push('因子权重不能为负数')
-  checkTiers('距离分档', c.distanceScore.map((t) => t.maxKm), out)
-  if (c.distanceScore.some((t) => !inRange(t.score, 0, 100))) out.push('距离得分须在 0–100')
+  if (sum !== 100) out.push(`六项打分满分之和必须等于 100（当前 ${sum}）`)
+  if (FACTORS.some((f) => !(c.factorWeights[f.key] >= 0))) out.push('六项打分的满分不能为负数')
+  if (!inRange(c.maxPerProject, 1, 20)) out.push('每个项目最多几个须在 1–20')
+  if (!(c.levelMedium >= 0 && c.levelMedium < c.levelHigh && c.levelHigh <= 100)) out.push('匹配度分界须满足 0 ≤ 中等 < 较高 ≤ 100')
+  const a = c.adjust
+  if (!inRange(a.maxTotal, 0, 5)) out.push('运营微调总分上限须在 0–5（不得压过求职者自己的偏好分）')
+  if (ADJUST_BONUS.some((k) => !(a[k] >= 0))) out.push('运营微调的各项分值不能为负数')
+  else if (ADJUST_BONUS.some((k) => a[k] > 5)) out.push('运营微调的单项分值不超过 5')
+  if (!(a.lowQuotaMax >= 0 && a.longPostDays >= 0)) out.push('名额、挂岗天数阈值不能为负数')
+  if (!(a.creditBlockBelow >= 0 && a.creditBlockBelow <= a.lowCreditBelow && a.lowCreditBelow <= a.highCreditMin && a.highCreditMin <= 100))
+    out.push('诚信分阈值须满足 0 ≤ 不进推荐 ≤ 扣分 ≤ 加分 ≤ 100')
+  if (!(a.complaintBlockAt >= 1)) out.push('投诉不进推荐的次数至少为 1')
   checkTiers('挂岗衰减', c.decay.map((t) => t.maxDays), out)
   if (c.decay.some((t) => !inRange(t.factor, 0, 1))) out.push('衰减系数须在 0–1')
   if (c.credit.length === 0) out.push('诚信分档至少一档')
@@ -155,7 +222,7 @@ export function validate(c: EngineConfig): string[] {
   }
   if (c.quota && !inRange(c.quota.factor, 0, 1)) out.push('名额将满系数须在 0–1')
   if (c.newJobBoost && !inRange(c.newJobBoost.factor, 0, 2)) out.push('新岗加权须在 0–2')
-  if (!inRange(c.displayThreshold, 0, 100)) out.push('展示阈值须在 0–100')
+  if (!inRange(c.displayThreshold, 0, 100)) out.push('展示线须在 0–100')
   if (!inRange(c.resultCount, 1, 20)) out.push('结果条数须在 1–20')
   if (!inRange(c.maxPerCompanyPublic, 1, c.resultCount)) out.push('同公司上限须在 1 到结果条数之间')
   return out
@@ -164,8 +231,12 @@ export function validate(c: EngineConfig): string[] {
 // ---------------------------------------------------------------- 与生效版本的差异（只读）
 
 const SECTION: Record<string, string> = {
-  factorWeights: '因子权重',
-  distanceScore: '距离分档',
+  factorWeights: '六项打分满分',
+  adjust: '运营微调',
+  maxPerProject: '每个项目最多几个',
+  levelHigh: '匹配度较高（≥）',
+  levelMedium: '匹配度中等（≥）',
+  distanceScore: '距离分档（已不用）',
   decay: '挂岗衰减',
   lowConversion: '低转化降权',
   combineDecayAndConversion: '衰减与低转化合并方式',
@@ -174,7 +245,7 @@ const SECTION: Record<string, string> = {
   penalty: '处罚系数',
   quota: '名额将满',
   newJobBoost: '新岗加权',
-  displayThreshold: '展示阈值',
+  displayThreshold: '展示线',
   resultCount: '结果条数',
   maxPerCompanyPublic: '同公司上限（公域）',
 }
@@ -190,6 +261,19 @@ const FIELD: Record<string, string> = {
   level2: '二级',
   level3: '三级',
   lowRemaining: '剩余名额 ≤',
+  maxTotal: '总分上限（±）',
+  lowQuotaMax: '急招：剩余名额不超过',
+  lowQuotaBonus: '急招加分',
+  longPostDays: '长挂：挂岗超过（天）',
+  longPostBonus: '长挂加分',
+  highCreditMin: '诚信加分线（≥）',
+  highCreditBonus: '诚信加分',
+  lowCreditBelow: '诚信扣分线（<）',
+  lowCreditPenalty: '诚信扣分',
+  creditBlockBelow: '诚信分低于此不进推荐',
+  noComplaintBonus: '无投诉加分',
+  complaintPenalty: '有投诉扣分',
+  complaintBlockAt: '投诉达到此次数不进推荐',
 }
 
 function flatten(v: unknown, path: string, out: Map<string, string>) {

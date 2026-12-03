@@ -83,7 +83,7 @@ export default (h) => {
   const unreadOf = (type, id) => `SELECT COUNT(*) FROM notification WHERE recipient_type = '${type}' AND recipient_id = '${id}' AND read_at IS NULL`
   const logouts = (domain, id) => num(`SELECT COUNT(*) FROM auth_session WHERE domain = '${domain}' AND subject_id = '${id}' AND revoke_reason = 'LOGOUT'`)
 
-  /** 第一家演示公司（仕兔演示劳务） */
+  /** 第一家演示公司（蓝职通演示劳务） */
   function companyA() {
     const c = one('SELECT company_id FROM company ORDER BY company_id LIMIT 1')
     if (!DEMO[c]) throw new Error('库里第一家公司不是演示公司：' + c)

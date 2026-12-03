@@ -181,7 +181,7 @@ public class BrokerService {
         return row(cases.selectById(caseId), p);
     }
 
-    /** T-202：用户画像摘要 + 本公司全部招聘中岗位中最合适的 3 个（不受 80% 展示阈值限制）。 */
+    /** T-202：用户画像摘要 + 本公司全部招聘中岗位中最合适的 3 个（不受展示线限制；企业侧保留数字匹配分）。 */
     @Transactional
     public Report generateReport(AuthPrincipal p, long caseId) {
         BrokerCase c = openCase(caseId);
@@ -191,7 +191,7 @@ public class BrokerService {
         List<MatchScorer.Scored> top = MatchScorer.match(profile, cands.list(), cfg, false).results();
         boolean relaxed = false;
         if (top.isEmpty()) {
-            // 按用户原条件一个都过不了硬过滤：放宽进厂意愿与地域锁定，给经纪人可以去沟通的备选（T-202 从本公司全部岗位中选）
+            // 按用户原条件一个都过不了硬过滤：放宽工种排除、地点 / 通勤 / 住宿和「不接受」的工作条件，给经纪人可以去沟通的备选（T-202 从本公司全部岗位中选）
             MatchProfile loose = profile.loosened();
             top = MatchScorer.match(loose, cands.list(), cfg, false).results();
             relaxed = !top.isEmpty();
@@ -202,7 +202,7 @@ public class BrokerService {
         r.setCompanyId(c.getCompanyId());
         r.setBrokerCaseId(caseId);
         r.setSummary(ProfileSummary.of(profile, matchCount(c.getUserId()), c.getTriggerType())
-                + (relaxed ? "。本公司没有完全符合进厂 / 地域要求的岗位，以下推荐已放宽这两项条件，需与用户沟通确认" : ""));
+                + (relaxed ? "。本公司没有完全符合其条件的岗位，以下推荐已放宽工种排除、地点通勤、住宿和工作条件，需与用户沟通确认" : ""));
         r.setRecommendations(write(recs));
         r.setGenerator("TEMPLATE");
         r.setCreatedAt(LocalDateTime.now(clock));
@@ -378,7 +378,7 @@ public class BrokerService {
     private MatchProfile latestProfile(String userId) {
         return matching.latest(userId)
                 .map(o -> matching.profileOf(matching.snapshot(o.sessionId()).session()))
-                .orElse(new MatchProfile(MatchProfile.FactoryWillingness.YES, null, null, null, null, null, null, 0, null, null, null));
+                .orElse(MatchProfile.blank());
     }
 
     private int matchCount(String userId) {

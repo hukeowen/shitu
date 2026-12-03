@@ -29,7 +29,10 @@ public class DictController {
             UserStatus.class, DomainTag.class, MatchScope.class, ReleaseReason.class, ActorRole.class,
             ChannelType.class, ApplicationStatus.class, JobStatus.class, CompanyStatus.class,
             ContractStatus.class, AdvanceStatus.class, FeeType.class, JobType.class, ShiftType.class,
-            OpsRole.class, ClientContractStatus.class, ProjectStatus.class, MemberStatus.class, AuthDomain.class);
+            OpsRole.class, ClientContractStatus.class, ProjectStatus.class, MemberStatus.class, AuthDomain.class,
+            // D-65 岗位结构化标签
+            StandType.class, PhysicalLevel.class, OvertimeReq.class, DormType.class, MealType.class,
+            LatestArrival.class, PayFrequency.class, SalaryPart.class);
 
     private static final Map<String, Map<String, String>> STATIC = statics();
 
@@ -51,10 +54,32 @@ public class DictController {
         s.put("BlacklistReason", ordered("UNPAID_ADVANCE", "预支未还", "FRAUD", "冒名 / 欺诈", "MALICIOUS", "恶意行为"));
         s.put("VersionStatus", ordered("DRAFT", "草稿", "ACTIVE", "生效中", "ARCHIVED", "已归档"));
         s.put("NotifyChannel", ordered("INBOX", "站内信", "SMS", "短信"));
-        s.put("QuizProfileField", ordered("accept_factory", "进厂意愿", "locked_region", "地域锁定", "expect_job_type", "期望工种",
-                "expect_salary", "期望薪资", "shift_pref", "班次", "dorm_req", "住宿", "work_years", "经验"));
+        // 题库 v3（D-65）的画像字段在前，旧题库（v1 / v2）的字段在后
+        s.put("QuizProfileField", ordered("job_history", "做过的工种", "job_reject", "绝对不做的工种", "last_salary", "上一份到手",
+                "salary_floor", "最低到手要求", "current_area", "现居区域", "commute", "通勤接受度", "commute_cond", "通勤追问",
+                "relocate", "外派范围", "age", "年龄", "work_conditions", "工作条件接受度", "living_plan", "居住安排",
+                "available_time", "到岗时间",
+                "accept_factory", "进厂意愿（旧）", "locked_region", "地域锁定（旧）", "expect_job_type", "想做的工种（旧）",
+                "expect_salary", "工资要求（旧）", "shift_pref", "班次（旧）", "shift_matrix", "班次接受度（旧）", "dorm_req", "住宿（旧）",
+                "work_years", "经验（旧）"));
         s.put("QuizMatchRole", ordered("HARD_FILTER", "硬过滤", "SOFT_WEIGHT", "软打分"));
-        s.put("QuizQuestionType", ordered("JUDGE", "判断题", "CHOICE", "选择题"));
+        s.put("QuizQuestionType", ordered("JUDGE", "判断题", "CHOICE", "单选题", "MULTI", "多选题", "AREA", "区域选择", "NUMBER", "数字题",
+                "MATRIX", "矩阵题"));
+        // D-65 画像与匹配结果里的取值
+        s.put("MatchLevel", ordered("HIGH", "匹配度较高", "MEDIUM", "匹配度中等", "LOW", "匹配度一般"));
+        s.put("SalaryRange", ordered("BELOW_4000", "4000 以下", "R4000_5000", "4000—5000", "R5000_6000", "5000—6000",
+                "R6000_8000", "6000—8000", "R8000_10000", "8000—10000", "ABOVE_10000", "10000 以上", "UNKNOWN", "不确定"));
+        s.put("CommuteAccept", ordered("WITHIN_30MIN", "30 分钟内", "WITHIN_60MIN", "60 分钟内", "DORM", "能住宿舍", "FLEXIBLE", "看情况"));
+        s.put("CommuteCond", ordered("FARTHER", "通勤再远一点", "DORM", "可以住宿舍", "RELOCATE", "可以外派", "UNCLEAR", "说不清"));
+        s.put("RelocateAccept", ordered("NONE", "不外派", "SAME_CITY", "同市", "SAME_PROVINCE", "省内", "OTHER_PROVINCE", "外省", "UNSURE", "说不清"));
+        s.put("ConditionAccept", ordered("ACCEPT", "接受", "REJECT", "不接受", "DEPENDS", "看情况"));
+        s.put("WorkCondition", ordered("DAY", "白班", "NIGHT", "夜班 / 两班倒", "STAND", "站班", "SIT", "坐班", "OVERTIME", "加班", "PHYSICAL", "体力活"));
+        s.put("ConditionFollowUp", ordered("SUBSIDY_BETTER", "补贴高一点", "OCCASIONALLY_OK", "偶尔可以", "COMP_TIME", "有调休", "UNCLEAR", "说不清"));
+        s.put("LivingPlan", ordered("HOME", "住家里 / 亲戚家，每天通勤", "DORM", "住厂里宿舍", "RENT", "自己租房", "UNSURE", "还没想好"));
+        s.put("AvailableTime", ordered("ANYTIME", "随时可以", "WITHIN_WEEK", "一周内", "WITHIN_MONTH", "一个月内", "UNSURE", "还不确定"));
+        s.put("MatchDefaultFlag", ordered("NEWBIE_DEFAULT", "按新手友好岗位推荐", "SALARY_DEFAULT", "工资底线按默认处理",
+                "COMMUTE_DEFAULT", "按通勤可协商推荐", "RELOCATE_DEFAULT", "外派范围按同市和省内", "CONDITION_DEFAULT", "有条件选了看情况",
+                "LIVING_DEFAULT", "按有住宿条件推荐", "ARRIVAL_DEFAULT", "按一周内可到岗"));
         s.put("FactoryWillingness", ordered("YES", "接受", "MAYBE", "可以试试", "NO", "不接受"));
         s.put("LockedRegion", ordered("LOCKED", "锁定城市", "ANY", "不限"));
         s.put("DormRequirement", ordered("REQUIRED", "必须包住", "SMALL_ROOM", "4 人间以内", "AIRCON", "要有空调", "NONE", "不需要住宿"));

@@ -5,6 +5,7 @@ import { showToast } from 'vant'
 import { errorMessage, isApiError, tenantApi, useDict, type ApplicationInsight, type SiteApplication, type SiteApplicationAction } from '@shitu/api-client'
 import { IconCircleExclamationPoint, IconCopy, IconPhone } from '@shitu/ui-icons'
 import AppActions from '@/components/AppActions.vue'
+import ProfileTagList from '@/components/ProfileTagList.vue'
 import ApplicationCard from '@/components/ApplicationCard.vue'
 import QrImage from '@/components/QrImage.vue'
 import { useNow } from '@/composables/useNow'
@@ -139,8 +140,8 @@ function back() {
         </dl>
       </section>
       <section v-if="insight" class="acard">
-        <div class="acard-hd"><h4>求职者画像</h4></div>
-        <div v-if="insight.profileTags.length" class="chips"><span v-for="t in insight.profileTags" :key="t" class="status-tag">{{ t }}</span></div>
+        <div class="acard-hd"><h4>他答题时怎么说的</h4></div>
+        <ProfileTagList v-if="insight.profileTags.length" :tags="insight.profileTags" />
         <p v-else class="para">没有答题记录（推荐报名）</p>
         <template v-if="insight.matchRecords.length">
           <h5 class="sub-hd">匹配记录</h5>
@@ -148,7 +149,7 @@ function back() {
             <div class="rec-hd"><span>{{ full(m.matchedAt) }}</span><span v-if="m.source" class="status-tag status-tag--success">本次报名</span></div>
             <div v-for="j in m.jobs" :key="j.jobId" class="rec-job">
               <span class="rec-title" :class="{ strong: j.appliedJob }">{{ j.title }}</span>
-              <span class="rec-score">匹配度 <b>{{ Number(j.matchScore).toFixed(0) }}%</b></span>
+              <span class="rec-score">匹配度 <b>{{ Number(j.matchScore).toFixed(0) }} 分</b></span>
             </div>
           </div>
         </template>
@@ -209,7 +210,6 @@ function back() {
 .sign-hint { font-size: var(--font-size-aux); color: var(--text-3); }
 .sign-url { margin: var(--space-1) 0 var(--space-2); font-family: var(--font-mono); font-size: var(--font-size-min); color: var(--text-2); word-break: break-all; }
 .code { font-family: var(--font-mono); }
-.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .para { font-size: var(--font-size-body); line-height: 22px; color: var(--text-2); }
 .sub-hd { margin: var(--space-4) 0 var(--space-2); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text-1); }
 .rec { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); margin-bottom: var(--space-2); }

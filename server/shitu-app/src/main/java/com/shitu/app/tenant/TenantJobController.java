@@ -2,9 +2,17 @@ package com.shitu.app.tenant;
 
 import com.shitu.common.api.ApiResponse;
 import com.shitu.common.api.PageResult;
+import com.shitu.common.enums.DormType;
 import com.shitu.common.enums.JobStatus;
 import com.shitu.common.enums.JobType;
+import com.shitu.common.enums.LatestArrival;
+import com.shitu.common.enums.MealType;
+import com.shitu.common.enums.OvertimeReq;
+import com.shitu.common.enums.PayFrequency;
+import com.shitu.common.enums.PhysicalLevel;
+import com.shitu.common.enums.SalaryPart;
 import com.shitu.common.enums.ShiftType;
+import com.shitu.common.enums.StandType;
 import com.shitu.framework.security.CurrentUser;
 import com.shitu.job.JobService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,16 +40,29 @@ import java.util.List;
 @RequestMapping("/api/v1/tenant/jobs")
 public class TenantJobController {
 
-    public record JobRequest(String projectId, String title, JobType jobType, Boolean factoryJob,
-                             BigDecimal salaryMin, BigDecimal salaryMax, ShiftType shiftType, Boolean dormProvided,
-                             Integer dormRoomSize, Boolean dormAircon, Boolean dormPrivateBath, Boolean mealProvided,
-                             Integer minWorkYears, Integer ageMin, Integer ageMax, String duties, String benefits,
+    /**
+     * 建岗 / 编辑请求体（D-65）。结构化标签全部必填，缺一项返回 JOB_FIELD_INVALID 并指出缺哪几项。
+     * 不再接收 dormProvided / mealProvided（由 dormType / mealType 推出；旧客户端多传会被忽略）。
+     *
+     * @param jobTags 工种标签，至少 1 个，第一个为主工种
+     * @param jobType 兼容旧客户端：没传 jobTags 时用它当唯一的工种标签
+     */
+    public record JobRequest(String projectId, String title, List<JobType> jobTags, JobType jobType, Boolean factoryJob,
+                             BigDecimal salaryMin, BigDecimal salaryMax, PayFrequency payFrequency,
+                             List<SalaryPart> salaryStructure, ShiftType shiftType, StandType standType,
+                             PhysicalLevel physicalLevel, OvertimeReq overtimeReq, DormType dormType,
+                             Integer dormRoomSize, Boolean dormAircon, Boolean dormPrivateBath, MealType mealType,
+                             Integer minWorkYears, Integer ageMin, Integer ageMax, LatestArrival latestArrival,
+                             Boolean newbieFriendly, Boolean trainingProvided, String duties, String benefits,
                              List<String> requiredDocuments, String notes, String interviewAddress,
                              String interviewTimeDesc, Integer quotaTotal) {
         JobService.JobCommand toCommand() {
-            return new JobService.JobCommand(projectId, title, jobType, factoryJob, salaryMin, salaryMax, shiftType,
-                    dormProvided, dormRoomSize, dormAircon, dormPrivateBath, mealProvided, minWorkYears, ageMin, ageMax,
-                    duties, benefits, requiredDocuments, notes, interviewAddress, interviewTimeDesc, quotaTotal);
+            List<JobType> tags = (jobTags == null || jobTags.isEmpty()) && jobType != null ? List.of(jobType) : jobTags;
+            return new JobService.JobCommand(projectId, title, tags, factoryJob, salaryMin, salaryMax, payFrequency,
+                    salaryStructure, shiftType, standType, physicalLevel, overtimeReq, dormType, dormRoomSize, dormAircon,
+                    dormPrivateBath, mealType, minWorkYears, ageMin, ageMax, latestArrival, newbieFriendly,
+                    trainingProvided, duties, benefits, requiredDocuments, notes, interviewAddress, interviewTimeDesc,
+                    quotaTotal);
         }
     }
 

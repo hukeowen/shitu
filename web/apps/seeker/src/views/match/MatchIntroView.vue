@@ -7,6 +7,7 @@ import { IconChevronRight, IconCircleCheck, IconLock, IconMapPin, IconTriangleEx
 import AppBar from '@/components/AppBar.vue'
 import { useMatchSession } from '@/composables/useMatchSession'
 import { useChannelStore } from '@/stores/channel'
+import { groupQuestions } from '@/utils/quiz'
 
 /**
  * S-11 问薪开场（C-301）：展示匹配范围；报名锁定期不可进入；可选授权定位。
@@ -17,8 +18,8 @@ const { label } = useDict()
 const { auth, match, profile, locked, appliedLock, lockText, isGuest } = useMatchSession()
 const channel = useChannelStore()
 
-// 进入时刷新档案（锁定态 / 匹配范围要是最新的）并取题库（显示题量）；题库已在本次会话里取过就不再转圈
-const total = ref(match.quiz?.questions.length || 7)
+// 进入时刷新档案（锁定态 / 匹配范围要是最新的）并取题库（显示题量，按大题数算）；题库已在本次会话里取过就不再转圈
+const total = ref((match.quiz && groupQuestions(match.quiz.questions).length) || 7)
 const loading = ref(!match.quiz)
 const loadError = ref('')
 async function load() {
@@ -26,7 +27,7 @@ async function load() {
   loadError.value = ''
   try {
     const [, q] = await Promise.all([isGuest.value ? channel.loadInfo() : auth.loadProfile(), match.loadQuiz()])
-    total.value = q.questions.length || 7
+    total.value = groupQuestions(q.questions).length || 7
   } catch (e) {
     loadError.value = errorMessage(e, '加载失败，请稍后重试')
   } finally {
@@ -108,7 +109,7 @@ function start() {
       <div class="pad stack">
         <section class="acard lead">
           <h2>{{ total }} 道题，给你最多 3 个岗位</h2>
-          <p class="lead-sub">基本是点选，只有年龄要填个数。答完就帮你找条件对得上的活。</p>
+          <p class="lead-sub">基本是点选，只有年龄要填个数。只问你的实际情况，答完就帮你找条件对得上的活。</p>
           <p v-if="isGuest" class="lead-sub guest">不用先登录：答完先看看有哪些活，满意再用手机号登录报名。</p>
         </section>
 
@@ -125,10 +126,10 @@ function start() {
         <section class="acard">
           <div class="acard-hd"><h4>会问你什么</h4></div>
           <dl>
-            <div class="ask"><dt class="status-tag">先定方向</dt><dd>是否接受进厂 · 是否锁定地域</dd></div>
-            <div class="ask"><dt class="status-tag">再选细节</dt><dd>工种 · 年龄 · 班次 · 住宿 · 从业经验</dd></div>
+            <div class="ask"><dt class="status-tag">先说现状</dt><dd>做过什么工作 · 上一份到手多少 · 现在住哪儿 · 多大年纪</dd></div>
+            <div class="ask"><dt class="status-tag">再说底线</dt><dd>至少到手多少才考虑 · 哪些工作条件能接受 · 打算住哪儿 · 多久能到岗</dd></div>
           </dl>
-          <p class="sc-d pay">不问你想要多少工资：条件差不多的岗位，到手工资高的排前面。</p>
+          <p class="sc-d pay">拿不准的可以选「不确定」「看情况」，会先按常见情况帮你找，结果页会说明。</p>
           <div class="note rule">报名前可无限次重新匹配；<b>报名后不可再匹配、不可再报名</b>，直到面试结果产生。</div>
         </section>
 

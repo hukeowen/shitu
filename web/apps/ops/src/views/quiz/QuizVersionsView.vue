@@ -9,7 +9,7 @@ import { QUIZ_PUBLISH_ROLES } from '@/router/menu'
 import { useAuthStore } from '@/stores/auth'
 import { actionsColWidth } from '@/utils/actionsWidth'
 import { fmtDateTime } from '@/utils/format'
-import { MAX_QUESTIONS, QUIZ_STATUS, fieldLabel } from './quizMeta'
+import { MAX_GROUPS, MAX_ROWS, QUESTION_TYPES, QUIZ_STATUS, fieldLabel, groupCount } from './quizMeta'
 
 /** P-12 AI 问薪题库：版本列表、新建草稿（复制生效版本）、发布 / 回滚（仅超管） */
 const router = useRouter()
@@ -103,10 +103,9 @@ const funnelOver = computed(() => funnelSteps.value.some((s) => s.over))
 const active = computed(() => rows.value.find((v) => v.status === 'ACTIVE') ?? null)
 const draft = computed(() => rows.value.find((v) => v.status === 'DRAFT') ?? null)
 const hardCount = (v: QuizView) => v.questions.filter((q) => q.matchRole === 'HARD_FILTER').length
-const TYPE_NAME: Record<string, string> = { JUDGE: '判断题', CHOICE: '选择题', NUMBER: '数字题', MATRIX: '矩阵题' }
-/** 「1 判断题 + 4 选择题 + 1 数字题 + 1 矩阵题」 */
+/** 「2 多选题 + 7 单选题 + 1 区域选择 + 1 数字题 + 1 矩阵题」（按小题数） */
 const typeSummary = (v: QuizView) =>
-  Object.entries(TYPE_NAME)
+  QUESTION_TYPES.map((t) => [t.value, t.label] as const)
     .map(([t, name]) => [v.questions.filter((q) => (q.questionType ?? 'CHOICE') === t).length, name] as const)
     .filter(([n]) => n > 0)
     .map(([n, name]) => `${n} ${name}`)
@@ -156,7 +155,7 @@ async function publish(v: QuizView) {
   const cur = active.value ? `当前生效版本「${active.value.name}」将被归档。` : ''
   const ok = await confirmInBox({
     title: rollback ? '回滚题库版本' : '发布题库版本',
-    text: `${rollback ? '回滚至' : '发布'}「${v.name}」（${v.questions.length} 道题）后将立即影响全平台所有用户的问薪与匹配结果。${cur}确定继续？`,
+    text: `${rollback ? '回滚至' : '发布'}「${v.name}」（${groupCount(v.questions)} 道题）后将立即影响全平台所有用户的问薪与匹配结果。${cur}确定继续？`,
     action: rollback ? '回滚' : '发布',
     danger: true,
     api: () => opsApi.publishQuiz(v.versionId),
@@ -173,7 +172,7 @@ async function publish(v: QuizView) {
     <div class="page-hd">
       <div class="hd-main">
         <h2>AI 问薪题库配置</h2>
-        <p>平台唯一核心引擎的入口层 —— 最多 {{ MAX_QUESTIONS }} 道题决定用户画像，画像决定匹配范围与结果。题库版本化：草稿 → 发布，可回滚到任一归档版本</p>
+        <p>平台唯一核心引擎的入口层 —— 最多 {{ MAX_GROUPS }} 道大题决定用户画像，画像决定匹配范围与结果。题库版本化：草稿 → 发布，可回滚到任一归档版本</p>
       </div>
       <div class="hd-acts">
         <el-button @click="router.push('/engine/match-snapshot')">匹配快照查询</el-button>
@@ -196,7 +195,7 @@ async function publish(v: QuizView) {
       <template v-else-if="draft">
         <span class="status-tag status-tag--info">草稿</span>
         <span class="vb-v">v{{ draft.versionId }}「{{ draft.name }}」</span>
-        <span class="t-xs">{{ draft.questions.length }} 道题 · 待发布</span>
+        <span class="t-xs">{{ groupCount(draft.questions) }} 道题 · 待发布</span>
       </template>
       <template v-else>
         <span class="vb-v">无草稿</span>
@@ -208,8 +207,8 @@ async function publish(v: QuizView) {
       <div class="stat stat--icon">
         <div class="stat-l">题目总数</div>
         <IconClipboardList :size="20" class="stat-i" />
-        <div class="stat-v">{{ active?.questions.length ?? '—' }}</div>
-        <div class="stat-d">{{ active ? typeSummary(active) || '—' : '—' }}</div>
+        <div class="stat-v">{{ active ? groupCount(active.questions) : '—' }}</div>
+        <div class="stat-d">{{ active ? `共 ${active.questions.length} 行小题：${typeSummary(active) || '—'}` : '—' }}</div>
       </div>
       <div class="stat stat--icon">
         <div class="stat-l">硬过滤题</div>
@@ -269,8 +268,8 @@ async function publish(v: QuizView) {
         <el-table-column label="状态" width="100">
           <template #default="{ row }"><span class="status-tag" :class="`status-tag--${QUIZ_STATUS[row.status]?.tone ?? 'neutral'}`">{{ QUIZ_STATUS[row.status]?.label ?? row.status }}</span></template>
         </el-table-column>
-        <el-table-column label="题目" width="150">
-          <template #default="{ row }">{{ row.questions.length }} 道<span class="t-xs"> · 硬过滤 {{ hardCount(row) }}</span></template>
+        <el-table-column label="题目" width="210">
+          <template #default="{ row }">{{ groupCount(row.questions) }} 道<span class="t-xs"> · {{ row.questions.length }} 行小题 · 硬过滤 {{ hardCount(row) }}</span></template>
         </el-table-column>
         <el-table-column label="发布时间" width="160"><template #default="{ row }">{{ fmtDateTime(row.publishedAt) }}</template></el-table-column>
         <el-table-column label="操作" :width="opsWidth" class-name="ops-col">
@@ -321,10 +320,12 @@ async function publish(v: QuizView) {
         <div class="card__hd"><h3>硬性约束</h3></div>
         <div class="card__bd">
           <ul class="rules">
-            <li>题目总数 <b>1–{{ MAX_QUESTIONS }}</b> 道，选择题每题 <b>2–8</b> 个选项（矩阵题 2–8 行），选项编码与文字不能重复</li>
-            <li>题型：<b>判断题 / 选择题 / 数字题（年龄 16–65）/ 矩阵题（班次 接受 / 不接受 / 看情况）</b>；不问期望工资，除「看情况」的可选补充外不让打字</li>
-            <li><b>硬过滤题必须排在软打分题之前</b></li>
-            <li>必须包含「进厂意愿」与「地域锁定」两道题；每个画像字段最多出现一次</li>
+            <li>大题 <b>1–{{ MAX_GROUPS }}</b> 道，题目按小题一行一行存（最多 <b>{{ MAX_ROWS }}</b> 行），同一大题的小题排在一起、在求职者端同一页</li>
+            <li>题型：<b>单选 / 多选（工种）/ 区域选择（现居区域）/ 数字题（年龄 18–60）/ 矩阵题（六项条件 接受 / 不接受 / 看情况）</b>；单选、多选每题 <b>2–8</b> 个选项，编码与文字不能重复</li>
+            <li>只问事实和底线：问「上一份到手」和「至少到手多少才考虑」，不问想要多少工资，不列福利；「看情况」的追问用固定选项，不让打字、不给金额</li>
+            <li>追问小题用「出现条件」控制，依赖的题必须排在它前面；工种选项由在招岗位的工种自动生成</li>
+            <li>必须包含：做过的工种、最低到手要求、现居区域、通勤接受度、年龄、工作条件接受度、居住安排、到岗时间；每个画像字段最多出现一次</li>
+            <li>题干、提示、选项里出现禁用词时保存会被拒绝，提示里写明是第几题、哪个词</li>
             <li>发布 / 回滚立即对全平台生效，仅超级管理员可操作；匹配快照记录每次匹配使用的题库版本</li>
           </ul>
         </div>

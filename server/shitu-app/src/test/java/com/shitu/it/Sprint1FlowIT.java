@@ -88,8 +88,8 @@ class Sprint1FlowIT {
                 Map.of("username", "admin", "password", "ItSuper2026", "captchaId", "x", "captchaCode", "x"))).get("accessToken").asText();
 
         // ---------------------------------------------------------------- A 公司入驻
-        Company a = onboard("昆山仕兔A劳务派遣有限公司", ops);
-        Company b = onboard("苏州仕兔B人力资源有限公司", ops);
+        Company a = onboard("昆山蓝职通A劳务派遣有限公司", ops);
+        Company b = onboard("苏州蓝职通B人力资源有限公司", ops);
 
         // 免费期：入驻日 + 3 个月 − 1 天
         JsonNode comp = data(call(get("/api/v1/tenant/company"), a.ownerToken, null));
@@ -143,6 +143,43 @@ class Sprint1FlowIT {
         String jobId = job.get("jobId").asText();
         assertThat(job.get("status").asText()).isEqualTo("PENDING_AUDIT");
         assertThat(job.has("matchWeight")).isFalse();
+        // D-65 结构化标签：出参带回全部标签；有无宿舍 / 是否管饭由新字段推出
+        assertThat(job.get("jobTags").toString()).isEqualTo("[\"ELECTRONICS\"]");
+        assertThat(job.get("jobType").asText()).as("主工种 = 第一个工种标签").isEqualTo("ELECTRONICS");
+        assertThat(job.get("payFrequency").asText()).isEqualTo("MONTHLY");
+        assertThat(job.get("salaryStructure").toString()).isEqualTo("[\"BASE\",\"OVERTIME\"]");
+        assertThat(job.get("standType").asText()).isEqualTo("MIXED");
+        assertThat(job.get("physicalLevel").asText()).isEqualTo("MEDIUM");
+        assertThat(job.get("overtimeReq").asText()).isEqualTo("DAILY_2H");
+        assertThat(job.get("dormType").asText()).isEqualTo("PROVIDED_FREE");
+        assertThat(job.get("mealType").asText()).isEqualTo("FREE_MEAL");
+        assertThat(job.get("latestArrival").asText()).isEqualTo("ANYTIME");
+        assertThat(job.get("newbieFriendly").asBoolean()).isTrue();
+        assertThat(job.get("trainingProvided").asBoolean()).isTrue();
+        assertThat(job.get("tagsComplete").asBoolean()).isTrue();
+        assertThat(job.get("dormProvided").asBoolean()).isTrue();
+        assertThat(job.get("mealProvided").asBoolean()).isTrue();
+        // 标签缺失 → 拒绝并指出缺哪几项；薪资、年龄区间不合理 → 拒绝
+        Map<String, Object> missing = new java.util.HashMap<>(jobReq(projectId, 30));
+        missing.remove("standType");
+        missing.remove("latestArrival");
+        JsonNode rejected = call(post("/api/v1/tenant/jobs"), pmToken, missing);
+        assertThat(code(rejected)).isNotEqualTo("0");
+        assertThat(rejected.get("message").asText()).contains("缺：站坐类型、最晚到岗要求");
+        Map<String, Object> badSalary = new java.util.HashMap<>(jobReq(projectId, 30));
+        badSalary.put("salaryMin", 7000);
+        assertThat(call(post("/api/v1/tenant/jobs"), pmToken, badSalary).get("message").asText()).contains("下限不能高于上限");
+        Map<String, Object> badAge = new java.util.HashMap<>(jobReq(projectId, 30));
+        badAge.put("ageMin", 50);
+        badAge.put("ageMax", 40);
+        assertThat(call(post("/api/v1/tenant/jobs"), pmToken, badAge).get("message").asText()).contains("年龄下限不能大于年龄上限");
+        badAge.put("ageMin", 16);
+        assertThat(call(post("/api/v1/tenant/jobs"), pmToken, badAge).get("message").asText()).contains("18–60");
+        // 只传旧字段 jobType（兼容）：当作唯一的工种标签
+        Map<String, Object> legacyType = new java.util.HashMap<>(jobReq(projectId, 30));
+        legacyType.remove("jobTags");
+        legacyType.put("jobType", "QC");
+        assertThat(data(call(post("/api/v1/tenant/jobs"), pmToken, legacyType)).get("jobTags").toString()).isEqualTo("[\"QC\"]");
         data(call(post("/api/v1/ops/jobs/" + jobId + "/approve"), ops, Map.of()));
         job = data(call(get("/api/v1/tenant/jobs/" + jobId), pmToken, null));
         assertThat(job.get("status").asText()).isEqualTo("RECRUITING");
@@ -265,11 +302,7 @@ class Sprint1FlowIT {
     }
 
     private Map<String, Object> jobReq(String projectId, int quota) {
-        return Map.ofEntries(Map.entry("projectId", projectId), Map.entry("title", "SMT 操作工（长白班）"),
-                Map.entry("jobType", "ELECTRONICS"), Map.entry("salaryMin", 5500), Map.entry("salaryMax", 6800),
-                Map.entry("shiftType", "LONG_DAY"), Map.entry("dormProvided", true), Map.entry("dormRoomSize", 6),
-                Map.entry("mealProvided", true), Map.entry("duties", "贴片机上下料、目检"),
-                Map.entry("interviewAddress", "昆山市锦溪镇长云路 1 号东门"), Map.entry("quotaTotal", quota));
+        return FlowItSupport.jobReq(projectId, "SMT 操作工（长白班）", "昆山市锦溪镇长云路 1 号东门", quota);
     }
 
     private String tenantLogin(String phone) throws Exception {

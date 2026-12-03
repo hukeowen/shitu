@@ -212,6 +212,26 @@ export async function connect() {
       await ui.click(option, { wait: 2000 })
     }
   }
+  /**
+   * 建岗表单的结构化标签（D-65，缺一项不能提交）：工种（多选，选完按 Esc 收起下拉）、发薪方式、薪资构成、
+   * 站坐、体力、加班、住宿、餐饮、最晚到岗、新手友好、提供培训。班次由调用方自己选。
+   */
+  ui.fillJobTags = async (jobTag = '普工') => {
+    await ui.select('工种', jobTag)
+    await ui.key('Escape', 'Escape', 27)
+    await sleep(300)
+    await ui.select('发薪方式', '月结')
+    await ui.click('底薪')
+    await ui.click('加班费')
+    await ui.select('站坐类型', '站坐结合')
+    await ui.select('体力强度', '体力中等')
+    await ui.select('加班要求', '偶尔加班')
+    await ui.select('住宿条件', '提供宿舍（不收费）')
+    await ui.select('餐饮条件', '提供工作餐')
+    await ui.select('最晚到岗要求', '到岗时间可商量')
+    await ui.click('新手可以做')
+    await ui.click('提供培训')
+  }
   ui.key = async (key, code = key, vk = 0) => {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk })

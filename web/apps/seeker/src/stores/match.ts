@@ -7,7 +7,7 @@ import {
   type QuizAnswer,
   type QuizView,
 } from '@shitu/api-client'
-import { isAnswered, type PickedAnswer } from '@/utils/quiz'
+import { groupQuestions, pruneAnswers, toAnswerList, type AnswerMap, type PickedAnswer } from '@/utils/quiz'
 
 export type { PickedAnswer } from '@/utils/quiz'
 
@@ -16,6 +16,8 @@ export type { PickedAnswer } from '@/utils/quiz'
  * 按用户 ID 隔离，换号登录时丢弃上一个用户的暂存；游客的 owner 为 {@link GUEST}。
  * <p>D-62 先答题后登录：游客答完看预览，点「看完整岗位 / 报名」时把答案存进 localStorage（{@link PENDING_KEY}），
  * 登录后 /match/continue 用这份答案跑正式匹配，用完即删。
+ * <p>D-65 题库 v3：一道大题拆成几行小题，答案按小题行号（seq）存，step 是第几道大题（从 0 数）。
+ * 暂存的答案带着题库版本号：版本对不上（比如还是旧版问卷的答案）整份作废，不会带着旧答案去提交。
  */
 const KEY = 'shitu.match'
 const PENDING_KEY = 'shitu.match.pending'
@@ -74,23 +76,6 @@ export function clearPending() {
 /** 内存兜底：localStorage 不可用（隐私模式）时，同一页面会话里登录完仍能接上 */
 let pendingMemory: PendingAnswers | null = null
 
-export function toAnswerList(answers: Record<number, PickedAnswer>): QuizAnswer[] {
-  return Object.entries(answers)
-    .map(([seq, a]) => {
-      const out: QuizAnswer = { seq: Number(seq) }
-      if (a.code) out.code = a.code
-      if (a.region) out.region = a.region
-      if (a.number != null) out.number = a.number
-      if (a.matrix) out.matrix = a.matrix
-      if (a.notes) {
-        const notes = Object.fromEntries(Object.entries(a.notes).filter(([k, v]) => v.trim() && a.matrix?.[k] === 'DEPENDS'))
-        if (Object.keys(notes).length) out.notes = notes
-      }
-      return out
-    })
-    .sort((a, b) => a.seq - b.seq)
-}
-
 export const useMatchStore = defineStore('match', {
   state: () => ({
     owner: '',
@@ -107,8 +92,9 @@ export const useMatchStore = defineStore('match', {
     preview: null as MatchPreviewOutcome | null,
   }),
   getters: {
+    /** 要提交的答案：只含出现了并且答完整的小题（题库还没取到时为空，提交前会先取题库） */
     answerList(s): QuizAnswer[] {
-      return toAnswerList(s.answers)
+      return s.quiz ? toAnswerList(s.quiz.questions, s.answers as AnswerMap) : []
     },
     isGuest(s): boolean {
       return s.owner === GUEST
@@ -142,37 +128,38 @@ export const useMatchStore = defineStore('match', {
         /* 隐私模式不可用时仅保存在内存 */
       }
     },
-    async loadQuiz(): Promise<QuizView> {
-      if (this.quiz) return this.quiz
-      // 游客读公开题库（不进答题漏斗）；登录用户读正常题库（记「打开答题页」）
-      const q = this.owner === GUEST ? await seekerApi.publicQuiz() : await seekerApi.quiz()
-      this.quiz = q
-      // 题库版本变了：旧答案作废
+    /** force：重新向后端取一次题库（登录后接着匹配时用，确认暂存的答案还是当前这版问卷的） */
+    async loadQuiz(force = false): Promise<QuizView> {
+      if (!this.quiz || force) {
+        // 游客读公开题库（不进答题漏斗）；登录用户读正常题库（记「打开答题页」）
+        this.quiz = this.owner === GUEST ? await seekerApi.publicQuiz() : await seekerApi.quiz()
+      }
+      const q = this.quiz
+      // 题库版本变了（包括本机还留着旧版问卷的答案）：旧答案整份作废
       if (this.quizVersion !== q.versionId) {
         this.quizVersion = q.versionId
         this.answers = {}
         this.step = 0
       }
-      // 清掉已不存在的题 / 选项 / 不合法的答案
-      for (const k of Object.keys(this.answers)) {
-        const seq = Number(k)
-        const qq = q.questions.find((x) => x.seq === seq)
-        if (!qq || !isAnswered(qq, this.answers[seq])) delete this.answers[seq]
-      }
-      this.step = Math.min(Math.max(0, this.step), Math.max(0, q.questions.length - 1))
+      // 清掉已不存在的题 / 选项、不合法的内容、不该出现的追问的答案
+      this.answers = pruneAnswers(q.questions, this.answers)
+      this.step = Math.min(Math.max(0, this.step), Math.max(0, groupQuestions(q.questions).length - 1))
       this.persist()
       return q
     },
+    /** 单选题（region 只有旧题库的地域锁定题用） */
     setAnswer(seq: number, code: string, region?: string) {
-      this.answers = { ...this.answers, [seq]: region ? { code, region } : { code } }
-      this.persist()
+      this.putAnswer(seq, region ? { code, region } : { code })
     },
-    /** 数字题 / 矩阵题：整份替换；传 null 清掉这题的答案 */
+    /**
+     * 整份替换一行小题的答案；传 null 清掉。改完顺手清掉因此不再出现的追问小题的旧答案
+     * （比如「做过的工作」改成「都没做过」，「不想做的工作」那一行的答案就不要了）。
+     */
     putAnswer(seq: number, a: PickedAnswer | null) {
       const next = { ...this.answers }
       if (a) next[seq] = a
       else delete next[seq]
-      this.answers = next
+      this.answers = this.quiz ? pruneAnswers(this.quiz.questions, next) : next
       this.persist()
     },
     setStep(step: number) {
@@ -180,6 +167,7 @@ export const useMatchStore = defineStore('match', {
       this.persist()
     },
     async runMatch(): Promise<MatchOutcome> {
+      await this.loadQuiz()
       const o = await seekerApi.match(this.answerList, this.location ?? undefined)
       this.outcome = o
       this.outcomeLoaded = true
@@ -189,6 +177,7 @@ export const useMatchStore = defineStore('match', {
     },
     /** 游客预览：不落库；渠道码决定只看邀请公司的岗位还是全平台 */
     async runPreview(channelCode: string | null): Promise<MatchPreviewOutcome> {
+      await this.loadQuiz()
       const o = await seekerApi.matchPreview(this.answerList, channelCode, this.location ?? undefined)
       this.preview = o
       return o
@@ -209,8 +198,9 @@ export const useMatchStore = defineStore('match', {
       clearPending()
       pendingMemory = null
       if (!p) return null
-      this.quizVersion = p.quizVersion
-      this.answers = p.answers
+      // 版本号原样带上：随后 loadQuiz(true) 发现和当前题库对不上就会整份丢弃
+      this.quizVersion = p.quizVersion ?? null
+      this.answers = p.answers && typeof p.answers === 'object' ? p.answers : {}
       if (p.location) this.location = p.location
       this.persist()
       return p

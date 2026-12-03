@@ -120,7 +120,7 @@ function open(c: BrokerCaseRow, tab?: CaseTab) {
     <div class="page-hd">
       <div>
         <h2>{{ pageTitle }}</h2>
-        <p>驻场流转、匹配度不足 80% 自动转入、多次匹配未报名 · 2 小时内联系、24 小时内出结果，超时自动释放</p>
+        <p>驻场流转、匹配度达不到展示线自动转入、多次匹配未报名 · 2 小时内联系、24 小时内出结果，超时自动释放</p>
       </div>
       <span class="spacer" />
       <el-button @click="load">刷新</el-button>
@@ -228,7 +228,7 @@ function open(c: BrokerCaseRow, tab?: CaseTab) {
           <div v-else-if="!loading" class="state-box">
             <IconInbox :size="48" />
             <h4>流转池暂无工单</h4>
-            <p>驻场流转、匹配度不足 80% 或多次匹配未报名的求职者会进入这里</p>
+            <p>驻场流转、匹配度达不到展示线或多次匹配未报名的求职者会进入这里</p>
           </div>
           <span v-else />
         </template>
@@ -239,7 +239,7 @@ function open(c: BrokerCaseRow, tab?: CaseTab) {
       <div class="card">
         <div class="card__hd"><h3>流转触发路径</h3></div>
         <div class="card__bd">
-          <dl class="kv"><dt>匹配度不足</dt><dd>AI 问薪匹配度 &lt;80% 自动转入</dd></dl>
+          <dl class="kv"><dt>匹配度不足</dt><dd>AI 问薪没有达到展示线的岗位，自动转入（展示线由平台设定）</dd></dl>
           <dl class="kv"><dt>多次匹配未报名</dt><dd>重新匹配达到上限仍未报名</dd></dl>
           <dl class="kv"><dt>驻场流转</dt><dd>驻场一键流转私域待匹配用户</dd></dl>
         </div>

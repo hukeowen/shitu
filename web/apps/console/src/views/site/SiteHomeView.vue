@@ -5,6 +5,7 @@ import { errorMessage, tenantApi, type ApplicationInsight, type SiteApplication,
 import { IconCalendar, IconCircleExclamationPoint, IconClock, IconInbox, IconShieldCheck, IconUsers } from '@shitu/ui-icons'
 import AppActionButtons from '@/components/site/AppActionButtons.vue'
 import AppActionDialogs from '@/components/site/AppActionDialogs.vue'
+import ProfileTagList from '@/components/site/ProfileTagList.vue'
 import RemainTag from '@/components/site/RemainTag.vue'
 import DictTag from '@/components/DictTag.vue'
 import { loadOpenApplications, stageText } from '@/composables/openApplications'
@@ -306,7 +307,7 @@ const logs = computed(() => {
               <table v-else-if="insight" class="mini">
                 <template v-for="(m, i) in insight.matchRecords" :key="i">
                   <tr v-for="j in m.jobs" :key="j.jobId">
-                    <td><span :class="{ strong: j.appliedJob }">{{ j.title }}</span> · 匹配度 {{ Number(j.matchScore).toFixed(0) }}%</td>
+                    <td><span :class="{ strong: j.appliedJob }">{{ j.title }}</span> · 匹配度 {{ Number(j.matchScore).toFixed(0) }} 分</td>
                     <td>{{ fmtDateTime(m.matchedAt).slice(5) }}</td>
                   </tr>
                 </template>
@@ -315,10 +316,10 @@ const logs = computed(() => {
           </div>
 
           <div class="d-blk">
-            <h4>求职画像</h4>
-            <p v-if="insightError" class="hint">求职画像和匹配记录是一起取的，没有加载出来 <el-button link type="primary" @click="loadInsight(selected.applicationId)">重新加载</el-button></p>
+            <h4>问薪画像</h4>
+            <p v-if="insightError" class="hint">问薪画像和匹配记录是一起取的，没有加载出来 <el-button link type="primary" @click="loadInsight(selected.applicationId)">重新加载</el-button></p>
             <p v-else-if="!insight" class="hint">—</p>
-            <div v-else-if="insight.profileTags.length" class="chips"><span v-for="t in insight.profileTags" :key="t" class="status-tag">{{ t }}</span></div>
+            <ProfileTagList v-else-if="insight.profileTags.length" :tags="insight.profileTags" />
             <p v-else class="hint">没有答题记录（由驻场 / 经纪人推荐报名）</p>
           </div>
 
@@ -444,7 +445,6 @@ const logs = computed(() => {
 .mini td { padding: var(--space-2) 0; border-bottom: 1px solid var(--divider); color: var(--text-2); }
 .mini td:last-child { text-align: right; color: var(--text-3); white-space: nowrap; padding-left: var(--space-3); }
 .mini .strong { color: var(--text-1); font-weight: var(--font-weight-semibold); }
-.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .log { list-style: none; margin: 0; padding: 0; }
 .log li { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-1) 0; font-size: var(--font-size-body); color: var(--text-2); }
 .log time { color: var(--text-3); }

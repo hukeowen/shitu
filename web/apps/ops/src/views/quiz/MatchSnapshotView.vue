@@ -28,10 +28,20 @@ async function lookup(id: string) {
   offline.value = false
   // 换了会话就不留上一次的结果
   snap.value = null
+  floorSeqs.value = null
   if (!sid) return
   loading.value = true
   try {
-    snap.value = await opsApi.matchSnapshot(sid)
+    const got = await opsApi.matchSnapshot(sid)
+    // 先弄清哪一行小题问的是最低工资要求，再展示答案（页面不显示底线金额，D-65）
+    try {
+      const quiz = await opsApi.quizVersion(got.session.quizVersionId)
+      floorSeqs.value = new Set(quiz.questions.filter((q) => FLOOR_FIELDS.includes(q.profileField)).map((q) => q.seq))
+    } catch {
+      floorSeqs.value = null
+    }
+    if (asked.value !== sid) return
+    snap.value = got
   } catch (e) {
     if (isApiError(e) && e.status === 404) notFound.value = `没有会话 ID 为「${sid}」的匹配记录，请核对是否完整（如 MS2026111200002）`
     else {
@@ -62,6 +72,44 @@ const s = computed(() => snap.value?.session)
 const results = computed(() => [...(snap.value?.results ?? [])].sort((a, b) => a.rankNo - b.rankNo))
 const displayedCount = computed(() => results.value.filter((r) => r.displayed).length)
 const scopeText = (v: string) => label('MatchScope', v)
+
+/**
+ * D-65：最低工资要求（底线）的金额只用于匹配，页面上不展示（中台也一样）。
+ * 画像里的 salaryFloorMin / salaryFloorMax（旧画像的 salaryMin / salaryMax）和答案里那一行小题的选项都盖掉；
+ * 薪资项打了多少分仍然能在候选岗位的「因子得分」里看到，不影响排查。
+ */
+const FLOOR_FIELDS = ['salary_floor', 'expect_salary']
+const HIDDEN = '（不展示）'
+/** 问最低工资要求的小题行号；null = 题库版本没取到，答案整体不展示 */
+const floorSeqs = ref<Set<number> | null>(null)
+const maskKeys = (o: Record<string, unknown>, keys: string[]) => keys.forEach((k) => o[k] != null && (o[k] = HIDDEN))
+const profileText = computed(() => {
+  const raw = s.value?.profile
+  if (!raw) return ''
+  try {
+    const p = JSON.parse(raw) as Record<string, unknown>
+    maskKeys(p, ['salaryFloorMin', 'salaryFloorMax'])
+    if (p.legacy && typeof p.legacy === 'object') maskKeys(p.legacy as Record<string, unknown>, ['salaryMin', 'salaryMax'])
+    // 更早的旧画像直接存在最外层
+    if (p.profileVersion == null) maskKeys(p, ['salaryMin', 'salaryMax'])
+    return JSON.stringify(p, null, 2)
+  } catch {
+    return '画像内容解析不了，为避免显示最低工资要求的金额，这里不展示原文'
+  }
+})
+const answersText = computed(() => {
+  const raw = s.value?.answers
+  if (!raw) return ''
+  const seqs = floorSeqs.value
+  if (!seqs) return '题库版本没有加载出来，分不清哪一题是最低工资要求，这里先不展示答案；刷新页面再试'
+  try {
+    const list = JSON.parse(raw) as Record<string, unknown>[]
+    if (!Array.isArray(list)) throw new Error('not array')
+    return JSON.stringify(list.map((a) => (seqs.has(Number(a.seq)) ? { seq: a.seq, code: HIDDEN } : a)), null, 2)
+  } catch {
+    return '答案内容解析不了，为避免显示最低工资要求的金额，这里不展示原文'
+  }
+})
 </script>
 
 <template>
@@ -103,7 +151,7 @@ const scopeText = (v: string) => label('MatchScope', v)
           <dl class="desc-list">
             <div><dt>sessionId</dt><dd>{{ s.sessionId }}</dd></div>
             <div><dt>用户</dt><dd>{{ s.userId }}</dd></div>
-            <div><dt>结果</dt><dd><span class="status-tag" :class="s.status === 'MATCHED' ? 'status-tag--success' : 'status-tag--warning'">{{ s.status === 'MATCHED' ? '已匹配' : '无 ≥80% 岗位' }}</span></dd></div>
+            <div><dt>结果</dt><dd><span class="status-tag" :class="s.status === 'MATCHED' ? 'status-tag--success' : 'status-tag--warning'">{{ s.status === 'MATCHED' ? '已匹配' : '没有达到展示线的岗位' }}</span></dd></div>
             <div><dt>开始时间</dt><dd>{{ fmtDateTimeSec(s.startedAt) }}</dd></div>
             <div><dt>题库版本</dt><dd><router-link :to="`/engine/quiz/${s.quizVersionId}`" class="lnk">v{{ s.quizVersionId }}</router-link></dd></div>
             <div><dt>引擎版本</dt><dd>v{{ s.engineVersionId }}</dd></div>
@@ -115,12 +163,13 @@ const scopeText = (v: string) => label('MatchScope', v)
         <section class="blk grid g-2 json">
           <div>
             <h3 class="blk-t">答案 <small>answers</small></h3>
-            <pre class="codeblk">{{ prettyJson(s.answers) || '—' }}</pre>
+            <pre class="codeblk">{{ answersText || '—' }}</pre>
           </div>
           <div>
             <h3 class="blk-t">画像 <small>profile</small></h3>
-            <pre class="codeblk">{{ prettyJson(s.profile) || '—' }}</pre>
+            <pre class="codeblk">{{ profileText || '—' }}</pre>
           </div>
+          <p class="t-xs mask-note">最低工资要求的金额只用于匹配，页面上不展示；薪资项得了多少分看下面每个岗位的「因子得分」。</p>
         </section>
 
         <section class="blk">
@@ -131,7 +180,7 @@ const scopeText = (v: string) => label('MatchScope', v)
             </el-table-column>
             <el-table-column label="岗位 ID" min-width="150"><template #default="{ row }">{{ row.jobId }}</template></el-table-column>
             <el-table-column label="匹配度" width="80" align="right">
-              <template #default="{ row }"><span class="sc" :class="{ hi: row.matchScore >= 80 }">{{ row.matchScore }}</span></template>
+              <template #default="{ row }"><span class="sc" :class="{ hi: row.displayed }">{{ row.matchScore }}</span></template>
             </el-table-column>
             <el-table-column label="岗位权重" width="90" align="right"><template #default="{ row }"><span class="sc">{{ row.jobWeight }}</span></template></el-table-column>
             <el-table-column label="排序分" width="90" align="right"><template #default="{ row }"><span class="sc">{{ row.sortScore }}</span></template></el-table-column>
@@ -160,6 +209,7 @@ const scopeText = (v: string) => label('MatchScope', v)
 .result-wait { height: 240px; }
 .json { gap: var(--space-4); }
 .json .codeblk { max-height: 320px; }
+.mask-note { grid-column: 1 / -1; margin: 0; }
 .lnk { color: var(--primary-text); text-decoration: none; }
 .lnk:hover { text-decoration: underline; }
 .rank { font-weight: var(--font-weight-semibold); color: var(--text-1); }

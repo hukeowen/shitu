@@ -3,18 +3,24 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { errorMessage, isApiError, seekerApi, useDict, type SeekerJobDetail } from '@shitu/api-client'
-import { IconCheck, IconChevronRight, IconCircleExclamationPoint, IconExternalLink, IconMapPin, IconMessageSquare, IconTriangleExclamationPoint } from '@shitu/ui-icons'
+import { IconChevronRight, IconCircleExclamationPoint, IconExternalLink, IconMapPin, IconMessageSquare, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import AppBar from '@/components/AppBar.vue'
 import ComplaintPopup from '@/components/ComplaintPopup.vue'
 import DisclaimerPopup from '@/components/DisclaimerPopup.vue'
 import JobAskPopup from '@/components/JobAskPopup.vue'
+import MatchWhy from '@/components/MatchWhy.vue'
 import { useApplyFlow } from '@/composables/useApplyFlow'
 import { useJourney } from '@/composables/useJourney'
 import { useMatchSession } from '@/composables/useMatchSession'
-import { dormChips, fmtSalary, fmtScore, scoreVisible, splitLines } from '@/utils/format'
+import { dormDetails, factChips, payTag } from '@/utils/facts'
+import { fmtSalary, splitLines } from '@/utils/format'
 import { amapLink } from '@/utils/map'
 
-/** S-18 岗位详情（C-401）：只能看最近一次匹配结果里的岗位；底部「报名面试」进入报名闭环 */
+/**
+ * S-18 岗位详情（C-401，D-65）：只能看最近一次匹配结果里的岗位；底部「报名面试」进入报名闭环。
+ * 匹配度只显示三档；岗位条件用结构化的事实标签（班次、站坐、体力、加班、住宿、餐饮、发薪方式等，文字取字典），
+ * 只陈述事实、不写金额；从匹配结果进来的还会显示「为什么推荐」和风险提示。
+ */
 const route = useRoute()
 const router = useRouter()
 const { label } = useDict()
@@ -55,9 +61,20 @@ async function load() {
 void load()
 if (!match.outcome) void match.loadLatest().catch(() => undefined)
 
-/** 匹配度从结果卡取（详情接口不带） */
+/** 匹配度、推荐理由、风险提示从结果卡取（详情接口不带） */
 const card = computed(() => match.outcome?.results.find((r) => r.jobId === jobId.value))
-const dorm = computed(() => (job.value ? dormChips(job.value) : []))
+const pay = computed(() => payTag(job.value?.facts, label))
+/** 岗位条件标签：事实标签 + 宿舍的具体情况（几人间、空调、独立卫浴） */
+const conditions = computed(() => (job.value ? [...factChips(job.value.facts, label, true), ...dormDetails(job.value)] : []))
+const shiftText = computed(() => (job.value ? label('ShiftType', job.value.facts?.shiftType ?? job.value.shiftType) : ''))
+const tagsText = computed(() => {
+  const j = job.value
+  if (!j) return ''
+  const tags = j.jobTags?.length ? j.jobTags : [j.jobType]
+  return tags.map((t) => label('JobType', t)).join('、')
+})
+/** 工资由哪几部分组成（只说组成，不含金额） */
+const structureText = computed(() => (job.value?.salaryStructure ?? []).map((x) => label('SalaryPart', x)).join(' + '))
 const duties = computed(() => splitLines(job.value?.duties))
 const benefits = computed(() => splitLines(job.value?.benefits, true))
 const notes = computed(() => splitLines(job.value?.notes))
@@ -102,16 +119,21 @@ function onApply() {
         <section class="acard">
           <div class="top-hd">
             <h1>{{ job.title }}</h1>
-            <span v-if="card && scoreVisible(card.matchScore)" class="status-tag status-tag--info">匹配度 {{ fmtScore(card.matchScore) }}%</span>
+            <span v-if="card?.matchLevel" class="status-tag" :class="{ 'status-tag--info': card.matchLevel === 'HIGH' }" data-testid="match-level">{{ label('MatchLevel', card.matchLevel) }}</span>
             <span v-else-if="!card && (fromRec || rec)" class="status-tag status-tag--info">顾问推荐</span>
           </div>
           <p v-if="subTitle" class="top-sub">{{ subTitle }}</p>
           <p class="salary"><b>{{ fmtSalary(job.salaryMin, job.salaryMax) }}</b><span>元/月（综合）</span></p>
+          <p v-if="pay?.strong" class="perk"><span class="chip-perk" data-testid="pay-tag">{{ pay.text }}</span></p>
           <dl class="stats">
             <div><dt>剩余名额</dt><dd :class="{ low: job.quotaRemaining <= 5 }">{{ job.quotaRemaining }}</dd></div>
-            <div><dt>班次</dt><dd>{{ label('ShiftType', job.shiftType) }}</dd></div>
-            <div><dt>工种</dt><dd>{{ label('JobType', job.jobType) }}</dd></div>
+            <div><dt>班次</dt><dd>{{ shiftText }}</dd></div>
+            <div><dt>工种</dt><dd>{{ tagsText }}</dd></div>
           </dl>
+        </section>
+
+        <section v-if="card && (card.reason || card.risks?.length)" class="acard whyc">
+          <MatchWhy :reason="card.reason" :risks="card.risks" :notes="card.defaultNotes" />
         </section>
 
         <section v-if="rec?.note" class="note"><b>专属顾问推荐：</b>{{ rec.note }}</section>
@@ -120,17 +142,21 @@ function onApply() {
           <div class="acard-hd"><h4>薪资与班次</h4></div>
           <dl>
             <div class="kv"><dt>月综合收入</dt><dd>{{ fmtSalary(job.salaryMin, job.salaryMax) }} 元</dd></div>
-            <div class="kv"><dt>班次</dt><dd>{{ label('ShiftType', job.shiftType) }}</dd></div>
+            <div v-if="pay" class="kv"><dt>发薪方式</dt><dd>{{ label('PayFrequency', job.facts?.payFrequency) }}</dd></div>
+            <div v-if="structureText" class="kv"><dt>工资组成</dt><dd>{{ structureText }}</dd></div>
+            <div class="kv"><dt>班次</dt><dd>{{ shiftText }}</dd></div>
+            <div v-if="job.latestArrival" class="kv"><dt>到岗要求</dt><dd>{{ label('LatestArrival', job.latestArrival) }}</dd></div>
             <div class="kv"><dt>工作地点</dt><dd>{{ [job.city, job.address].filter(Boolean).join(' · ') || '—' }}</dd></div>
           </dl>
           <p class="tip">薪资为区间参考值，最终以企业公示标准及<span class="nw">实际出勤、绩效核算为准</span></p>
         </section>
 
-        <section class="acard">
-          <div class="acard-hd"><h4>吃住条件</h4></div>
+        <section v-if="conditions.length" class="acard" data-testid="job-facts">
+          <div class="acard-hd"><h4>岗位条件</h4></div>
           <ul class="chips flat">
-            <li v-for="c in dorm" :key="c" class="chip" :class="{ 'chip-ok': c.startsWith('包') }"><IconCheck v-if="c.startsWith('包')" :size="12" :stroke-width="2.5" />{{ c }}</li>
+            <li v-for="c in conditions" :key="c" class="chip">{{ c }}</li>
           </ul>
+          <p class="tip">以上是岗位登记的实际情况，具体以到厂后驻场老师确认的为准</p>
         </section>
 
         <section v-if="duties.length" class="acard">
@@ -221,6 +247,8 @@ function onApply() {
 .kv dd { word-break: normal; overflow-wrap: anywhere; text-wrap: balance; }
 .tip { margin-top: var(--space-2); font-size: var(--font-size-aux); line-height: 20px; color: var(--text-3); }
 .flat { margin-top: 0; }
+.flat .chip { font-size: var(--font-size-aux); line-height: 26px; }
+.whyc :deep(.why-box:first-child), .whyc :deep(.risk-box:first-child) { margin-top: 0; }
 .lines { display: grid; gap: var(--space-2); padding-left: var(--space-5); list-style: disc; font-size: var(--font-size-body); line-height: 22px; color: var(--text-2); }
 .map { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-height); margin-top: var(--space-3); padding: 0 var(--space-3); border: 1px solid var(--primary-line); border-radius: var(--radius-control); font-size: var(--font-size-body); font-weight: var(--font-weight-medium); color: var(--primary-text); text-decoration: none; }
 .map:active { background: var(--primary-bg); }

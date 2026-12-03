@@ -141,7 +141,27 @@ class Sprint2FlowIT {
         assertThat(m.get("matched").asBoolean()).isTrue();
         assertThat(m.get("scope").asText()).isEqualTo("ALL_PLATFORM");
         assertThat(jobIds(m)).contains(lastSeat, roomy);
-        assertThat(m.get("results").get(0).get("matchScore").decimalValue()).isGreaterThanOrEqualTo(new java.math.BigDecimal("80"));
+        // D-65：求职者接口不返回数字匹配分，只有三档；每条结果带理由、风险提示和岗位事实标签
+        JsonNode first = m.get("results").get(0);
+        assertThat(first.has("matchScore")).isFalse();
+        assertThat(m.toString()).doesNotContain("matchScore").doesNotContain("sortScore").doesNotContain("factorScores");
+        assertThat(first.get("matchLevel").asText()).isEqualTo("HIGH");
+        assertThat(first.get("reason").asText()).contains("该岗位与你做过的工作相关").contains("综合到手工资不低于你的最低要求");
+        assertThat(first.get("risks").size()).isGreaterThanOrEqualTo(1);
+        assertThat(first.get("defaultNotes").isArray()).isTrue();
+        assertThat(first.get("facts").get("dormType").asText()).isEqualTo("PROVIDED_FREE");
+        assertThat(first.get("facts").get("standType").asText()).isEqualTo("MIXED");
+        assertThat(first.get("facts").get("newbieFriendly").asBoolean()).isTrue();
+        assertThat(first.get("dormProvided").asBoolean()).as("由住宿条件推出").isTrue();
+        assertThat(m.get("defaultNotes").isArray()).isTrue();
+        assertThat(m.has("salaryByRank")).isFalse();
+        // 同一项目最多展示 2 个（这个项目只有这两个岗位）
+        assertThat(m.get("results").size()).isEqualTo(2);
+        JsonNode detail = data(call(get("/api/v1/seeker/jobs/" + roomy), s1, null));
+        assertThat(detail.get("jobTags").toString()).isEqualTo("[\"ELECTRONICS\"]");
+        assertThat(detail.get("salaryStructure").toString()).isEqualTo("[\"BASE\",\"OVERTIME\"]");
+        assertThat(detail.get("facts").get("overtimeReq").asText()).isEqualTo("DAILY_2H");
+        assertThat(detail.get("latestArrival").asText()).isEqualTo("ANYTIME");
         assertThat(m.get("results").get(0).has("jobWeight")).isFalse();
         // 详情只能看结果里的岗位
         assertThat(data(call(get("/api/v1/seeker/jobs/" + roomy), s1, null)).get("duties").asText()).isNotBlank();
@@ -270,33 +290,34 @@ class Sprint2FlowIT {
         MatchService.Snapshot snapshot = matchService.snapshot(sessionId);
         MatchProfile profile = matchService.profileOf(snapshot.session());
         var cfg = quizService.engine(snapshot.session().getEngineVersionId());
-        var replay = MatchScorer.match(profile, com.shitu.framework.tenant.TenantContext.runAsSystem(() -> matchService.candidates(null)).list().stream()
-                .filter(c -> c.jobId().equals(roomy)).toList(), cfg, true);
+        // 用整个候选池重放（「热招工种」按候选池统计）；最后一个名额的岗位此时已满，被硬过滤
+        var replay = MatchScorer.match(profile, com.shitu.framework.tenant.TenantContext.runAsSystem(() -> matchService.candidates(null)).list(),
+                cfg, true);
+        var replayed = replay.results().stream().filter(r -> r.job().jobId().equals(roomy)).findFirst().orElseThrow();
         var stored = snapshot.results().stream().filter(r -> r.getJobId().equals(roomy)).findFirst().orElseThrow();
-        assertThat(replay.results().get(0).matchScore()).isEqualByComparingTo(stored.getMatchScore());
-        assertThat(json.valueToTree(replay.results().get(0).factors()).equals(json.readTree(stored.getFactorScores()))).isTrue();
+        assertThat(replayed.matchScore()).isEqualByComparingTo(stored.getMatchScore());
+        assertThat(json.valueToTree(replayed.factors()).equals(json.readTree(stored.getFactorScores()))).isTrue();
+        assertThat(replayed.level().name()).isEqualTo(stored.getMatchLevel());
+        assertThat(replayed.reason()).isEqualTo(stored.getReasonText());
+        assertThat(profile.profileVersion()).isEqualTo(3);
+        assertThat(snapshot.session().getProfileVersion()).isEqualTo(3);
+        // 运营中台的快照里保留数字分（平台内部可见）
+        assertThat(snap.toString()).contains("matchScore");
         assertThat(snap.get("session").get("engineVersionId").asInt()).isEqualTo(snapshot.session().getEngineVersionId());
     }
 
     // ==================================================================== helpers
 
     private String createJob(String pm, String ops, String projectId, String title, int quota) throws Exception {
-        String jobId = data(call(post("/api/v1/tenant/jobs"), pm, Map.ofEntries(Map.entry("projectId", projectId),
-                Map.entry("title", title), Map.entry("jobType", "ELECTRONICS"), Map.entry("salaryMin", 5500),
-                Map.entry("salaryMax", 6800), Map.entry("shiftType", "LONG_DAY"), Map.entry("dormProvided", true),
-                Map.entry("dormRoomSize", 4), Map.entry("dormAircon", true), Map.entry("mealProvided", true),
-                Map.entry("duties", "贴片机上下料、目检"), Map.entry("interviewAddress", city + "工业园东门"),
-                Map.entry("requiredDocuments", new String[]{"身份证"}), Map.entry("quotaTotal", quota)))).get("jobId").asText();
+        String jobId = data(call(post("/api/v1/tenant/jobs"), pm, FlowItSupport.jobReq(projectId, title, city + "工业园东门", quota)))
+                .get("jobId").asText();
         data(call(post("/api/v1/ops/jobs/" + jobId + "/approve"), ops, Map.of()));
         return jobId;
     }
 
-    /** 题库 v2：进厂 / 锁定本测试城市 / 电子 / 30 岁 / 长白班接受 / 要住宿 / 1–3 年。 */
+    /** 题库 v3：见 {@link FlowItSupport#v3Answers}。 */
     private Map<String, Object> matchReq() {
-        return Map.of("answers", List.of(
-                Map.of("seq", 1, "code", "A"), Map.of("seq", 2, "code", "A", "region", city), Map.of("seq", 3, "code", "A"),
-                Map.of("seq", 4, "number", 30), Map.of("seq", 5, "matrix", FlowItSupport.SHIFT_OK), Map.of("seq", 6, "code", "A"),
-                Map.of("seq", 7, "code", "C")));
+        return Map.of("answers", FlowItSupport.v3Answers(city));
     }
 
     private List<String> jobIds(JsonNode outcome) {

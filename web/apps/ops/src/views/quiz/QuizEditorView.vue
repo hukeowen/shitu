@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { errorMessage, isApiError, opsApi, type QuizView } from '@shitu/api-client'
+import { errorMessage, isApiError, opsApi, useDict, type QuizView } from '@shitu/api-client'
 import { IconChevronDown, IconChevronUp, IconInbox, IconPlus, IconTriangleExclamationPoint, IconX } from '@shitu/ui-icons'
 import { confirmInBox, isBlocked, isNetwork } from '@/composables/boxSubmit'
 import { confirmAction } from '@/composables/useRemark'
@@ -11,31 +11,42 @@ import { useAuthStore } from '@/stores/auth'
 import { fmtDateTime } from '@/utils/format'
 import QuizPreview from './QuizPreview.vue'
 import {
-  AGE_MAX,
-  AGE_MIN,
-  FIELDS,
   FOLLOW_UP_MAX,
+  FOLLOW_UP_OPTIONS_MAX,
   MATCH_ROLES,
   MATRIX_COLUMNS,
+  MAX_GROUPS,
   MAX_OPTIONS,
+  MAX_PICK_LIMIT,
   MAX_QUESTIONS,
+  MAX_ROWS,
   QUESTION_TYPES,
   QUIZ_STATUS,
   STEM_MAX,
+  ageRange,
   blankOption,
   blankQuestion,
-  fieldMeta,
+  fieldMeta as metaOf,
+  fieldsOf,
+  isV3,
+  nextKey,
   resetForType,
-  typesFor,
+  showIfTargets,
+  typeLabel,
+  typesFor as typesOf,
   toEditQuestion,
   toQuizQuestions,
   validate,
+  type EditOption,
   type EditQuestion,
 } from './quizMeta'
 
 /**
  * P-12 题库版本详情：草稿可编辑（题目顺序、画像字段、匹配作用、选项），其余版本只读。
- * D-62 新题型：数字题（年龄：最小 / 最大 / 单位）、矩阵题（班次接受度：行 = 班次，固定三列 接受 / 不接受 / 看情况，可设追问）。
+ * 题库 v3（D-65）：7 道大题、按小题一行一行编辑，每行有大题号（同一大题的几行在求职者端同一页）；
+ * 题型多了多选（最多选几个、互斥选项、工种选项由在招岗位自动生成）和区域选择；追问小题用「出现条件」控制；
+ * 矩阵题「看情况」的追问用固定选项。旧题库（v1 / v2）的归档版本照旧能打开查看、回滚。
+ * 保存 / 发布时后端的校验文案（含禁用词）原样显示。
  */
 const route = useRoute()
 const router = useRouter()
@@ -61,6 +72,17 @@ const savedSnapshot = ref('')
 const showIssues = ref(false)
 
 const readonly = computed(() => view.value?.status !== 'DRAFT')
+const { options: dictOptions, label: dictLabel } = useDict()
+/** 这套题是题库 v3 的结构（有「做过的工种」）还是旧结构：字段清单、校验规则跟着变 */
+const v3 = computed(() => isV3(qs.value))
+const FIELDS = computed(() => fieldsOf(v3.value))
+const fieldMeta = (f: string) => metaOf(f, v3.value)
+const typesFor = (f: string) => typesOf(f, v3.value)
+const kindOf = (q: EditQuestion) => fieldMeta(q.profileField)?.kind ?? 'enum'
+const AGE = computed(() => ageRange(v3.value))
+const groupTotal = computed(() => new Set(qs.value.map((q) => q.groupNo)).size)
+/** 工种选项由在招岗位自动生成时，库里的固定选项只读 */
+const optRo = (q: EditQuestion) => readonly.value || (q.questionType === 'MULTI' && q.dynamic)
 /**
  * 页头只显示一次版本号和状态：名称常以版本号开头（「v2 草稿」「v1.0 初始题库」），
  * 去掉开头的版本号；剩下的部分若只是状态名（已由状态标签表达）或为空，就不再显示。
@@ -111,7 +133,8 @@ const warns = computed(() => issues.value.filter((i) => i.warn))
 const issuesOf = (i: number) => issues.value.filter((x) => x.q === i)
 const preview = computed(() => toQuizQuestions(qs.value))
 const usedFields = computed(() => new Set(qs.value.map((q) => q.profileField)))
-const unusedFields = computed(() => FIELDS.filter((f) => !usedFields.value.has(f.field)))
+const unusedFields = computed(() => FIELDS.value.filter((f) => !usedFields.value.has(f.field)))
+const atLimit = computed(() => (v3.value ? qs.value.length >= MAX_ROWS : qs.value.length >= MAX_QUESTIONS))
 
 // ---------- 编辑操作 ----------
 function move<T>(arr: T[], i: number, d: -1 | 1) {
@@ -120,14 +143,44 @@ function move<T>(arr: T[], i: number, d: -1 | 1) {
   const [x] = arr.splice(i, 1)
   arr.splice(j, 0, x)
 }
+/** 题目上移 / 下移。题库 v3：相邻两行不在同一大题时，先把这一行并进旁边那道大题（位置不变），再点一次才换位置 */
+function moveQuestion(i: number, d: -1 | 1) {
+  const j = i + d
+  if (j < 0 || j >= qs.value.length) return
+  if (v3.value && qs.value[i].groupNo !== qs.value[j].groupNo) {
+    qs.value[i].groupNo = qs.value[j].groupNo
+    return
+  }
+  move(qs.value, i, d)
+}
+/** 三道追问小题：新增时接在它依赖的那道题后面、同一大题，并带上默认的出现条件 */
+const FOLLOW: Record<string, { after: string; codes?: string[]; notCodes?: string[] }> = {
+  job_reject: { after: 'job_history', notCodes: ['NONE_DONE'] },
+  commute_cond: { after: 'commute', codes: ['FLEXIBLE'] },
+  relocate: { after: 'commute_cond', codes: ['RELOCATE'] },
+}
 function addQuestion(field: string) {
-  if (qs.value.length >= MAX_QUESTIONS) return
-  const q = blankQuestion(field)
-  // 硬过滤题插到最后一道硬过滤题之后，保持「硬过滤在前」
-  if (q.matchRole === 'HARD_FILTER') {
-    const lastHard = qs.value.map((x) => x.matchRole).lastIndexOf('HARD_FILTER')
-    qs.value.splice(lastHard + 1, 0, q)
-  } else qs.value.push(q)
+  if (atLimit.value) return
+  if (!v3.value) {
+    const q = blankQuestion(field, false, qs.value.length + 1)
+    // 旧题库：硬过滤题插到最后一道硬过滤题之后，保持「硬过滤在前」
+    if (q.matchRole === 'HARD_FILTER') {
+      const lastHard = qs.value.map((x) => x.matchRole).lastIndexOf('HARD_FILTER')
+      qs.value.splice(lastHard + 1, 0, q)
+    } else qs.value.push(q)
+    return
+  }
+  const f = FOLLOW[field]
+  const at = f ? qs.value.findIndex((x) => x.profileField === f.after) : -1
+  if (f && at >= 0) {
+    const q = blankQuestion(field, true, qs.value[at].groupNo)
+    Object.assign(q, { showIfField: f.after, showIfCodes: f.codes ?? [], showIfNotCodes: f.notCodes ?? [] })
+    qs.value.splice(at + 1, 0, q)
+    return
+  }
+  // 其余的题：排在最后，另起一道大题（大题满了就并进最后一道）
+  const last = qs.value.length ? qs.value[qs.value.length - 1].groupNo : 0
+  qs.value.push(blankQuestion(field, true, groupTotal.value < MAX_GROUPS ? last + 1 : Math.max(1, last)))
 }
 async function removeQuestion(i: number) {
   const q = qs.value[i]
@@ -136,11 +189,39 @@ async function removeQuestion(i: number) {
 }
 function onFieldChange(q: EditQuestion) {
   if (fieldMeta(q.profileField)?.hardOnly) q.matchRole = 'HARD_FILTER'
+  else if (v3.value) q.matchRole = fieldMeta(q.profileField)?.role ?? q.matchRole
   if (q.profileField !== 'locked_region') q.options.forEach((o) => (o.needRegion = false))
-  resetForType(q)
+  // 换了字段：原来的选项取值对不上新字段，清掉重来
+  q.options = []
+  resetForType(q, v3.value)
 }
 function addOption(q: EditQuestion) {
-  if (q.options.length < MAX_OPTIONS) q.options.push(blankOption(q.options))
+  if (q.options.length < MAX_OPTIONS) q.options.push(blankOption(q.options, v3.value))
+}
+/** 题库 v3：选了画像值，编码跟着用同一个值（答案按编码提交、匹配按画像值解析，两者一致最不容易错）；文字没填时带出字典里的叫法 */
+function onValuePick(q: EditQuestion, o: EditOption) {
+  if (!v3.value) return
+  const vals = fieldMeta(q.profileField)?.values?.() ?? []
+  if (!o.code.trim() || vals.some((v) => v.value === o.code.trim())) o.code = o.value
+  if (!o.label.trim()) o.label = vals.find((v) => v.value === o.value)?.label ?? ''
+}
+/** 工种多选（手工维护时）：编码就是工种，画像值跟着编码 */
+function onJobPick(q: EditQuestion, o: EditOption) {
+  o.value = o.code
+  if (!o.label.trim()) o.label = fieldMeta(q.profileField)?.values?.().find((v) => v.value === o.code)?.label ?? ''
+}
+function addFollowUp(q: EditQuestion) {
+  if (q.followUpOptions.length < FOLLOW_UP_OPTIONS_MAX) q.followUpOptions.push({ key: nextKey(), code: '', label: '' })
+}
+function onFollowUpPick(f: { code: string; label: string }) {
+  if (!f.label.trim()) f.label = dictLabel('ConditionFollowUp', f.code)
+}
+/** 出现条件能依赖的题（排在前面的单选 / 多选题）和它的选项 */
+const targetsOf = (i: number) => showIfTargets(qs.value, i)
+const targetCodes = (i: number, q: EditQuestion) => targetsOf(i).find((t) => t.field === q.showIfField)?.codes ?? []
+function onShowIfField(q: EditQuestion) {
+  q.showIfCodes = []
+  q.showIfNotCodes = []
 }
 
 // ---------- 保存 / 发布 ----------
@@ -161,7 +242,8 @@ async function save(): Promise<boolean> {
     // 先复位提交中再弹提示
     saving.value = false
     ElMessage.error(errorMessage(e, '保存失败'))
-    if (isBlocked(e)) saveWhy.value = `暂时不能保存草稿：${errorMessage(e)}`
+    // 后端的校验文案（第几题、哪个禁用词）原样留在操作条上
+    if (isBlocked(e)) saveWhy.value = errorMessage(e)
     return false
   } finally {
     saving.value = false
@@ -178,7 +260,7 @@ async function publish() {
     // 确认框里提交（规范「Page States」），确认按钮危险色描边：发布 / 回滚立即对全平台生效
     const ok = await confirmInBox({
       title: rollback ? '回滚题库版本' : '发布题库版本',
-      text: `${rollback ? '回滚至' : '发布'}「${v.name}」（${v.questions.length} 道题）后将立即影响全平台所有用户的问薪与匹配结果，原生效版本将被归档。确定继续？`,
+      text: `${rollback ? '回滚至' : '发布'}「${v.name}」（${new Set(v.questions.map((x) => x.groupNo ?? x.seq)).size} 道题）后将立即影响全平台所有用户的问薪与匹配结果，原生效版本将被归档。确定继续？`,
       action: rollback ? '回滚' : '发布',
       danger: true,
       api: async () => apply(await opsApi.publishQuiz(v.versionId)),
@@ -291,7 +373,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             <label class="lbl" for="quiz-name">版本名称</label>
             <el-input id="quiz-name" v-model="name" :disabled="readonly" maxlength="32" :show-word-limit="!readonly" class="name-in" :placeholder="readonly ? '—' : '如：v1.3 住宿题简化'" />
             <div class="spacer" />
-            <span class="t-xs">{{ qs.length }} / {{ MAX_QUESTIONS }} 题 · 硬过滤题必须前置</span>
+            <span v-if="v3" class="t-xs">{{ groupTotal }} / {{ MAX_GROUPS }} 道大题 · {{ qs.length }} / {{ MAX_ROWS }} 行小题 · 同一大题的小题排在一起</span>
+            <span v-else class="t-xs">旧题库结构 · {{ qs.length }} / {{ MAX_QUESTIONS }} 题 · 硬过滤题必须前置</span>
           </div>
         </div>
 
@@ -309,19 +392,24 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           <div class="card__hd">
             <div class="qhd">
               <span class="qn">Q{{ i + 1 }}</span>
+              <span v-if="v3" class="status-tag status-tag--neutral">第 {{ q.groupNo }} 大题</span>
               <span class="status-tag" :class="q.matchRole === 'HARD_FILTER' ? 'status-tag--warning' : 'status-tag--info'">{{ q.matchRole === 'HARD_FILTER' ? '硬过滤' : '软打分' }}</span>
-              <span class="status-tag">{{ QUESTION_TYPES.find((t) => t.value === q.questionType)?.label }}</span>
+              <span class="status-tag">{{ typeLabel(q.questionType) }}</span>
+              <span v-if="q.showIfField" class="status-tag">追问</span>
               <span class="t-xs" :title="q.profileField">{{ fieldMeta(q.profileField)?.label ?? q.profileField }}</span>
             </div>
             <div v-if="!readonly" class="qops">
-              <el-button size="small" :disabled="i === 0" @click="move(qs, i, -1)">上移</el-button>
-              <el-button size="small" :disabled="i === qs.length - 1" @click="move(qs, i, 1)">下移</el-button>
+              <el-button size="small" :disabled="i === 0" @click="moveQuestion(i, -1)">上移</el-button>
+              <el-button size="small" :disabled="i === qs.length - 1" @click="moveQuestion(i, 1)">下移</el-button>
               <el-button size="small" @click="removeQuestion(i)">删除</el-button>
             </div>
           </div>
           <div class="card__bd">
             <el-form label-width="76px" label-position="left" size="default" :disabled="readonly" @submit.prevent>
               <div class="frow">
+                <el-form-item v-if="v3" label="大题号">
+                  <el-input-number v-model="q.groupNo" :min="1" :max="MAX_GROUPS" :controls="!readonly" controls-position="right" class="w-group" />
+                </el-form-item>
                 <el-form-item label="题型">
                   <el-select v-model="q.questionType" class="w-type" :disabled="readonly || !!fieldMeta(q.profileField)?.fixedType">
                     <el-option v-for="t in (readonly ? QUESTION_TYPES : typesFor(q.profileField))" :key="t.value" :value="t.value" :label="t.label" />
@@ -353,6 +441,25 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
               <el-form-item label="提示">
                 <el-input v-model="q.hint" maxlength="60" :placeholder="readonly ? '—' : '选填，题干下方的补充说明'" />
               </el-form-item>
+              <!-- 追问小题：前面某道小题选了（或没选）指定选项才出现 -->
+              <template v-if="v3 && i > 0 && (!readonly || q.showIfField)">
+                <el-form-item label="出现条件">
+                  <div class="showif">
+                    <el-select v-model="q.showIfField" clearable class="w-field" :placeholder="readonly ? '—' : '总是出现'" @change="onShowIfField(q)">
+                      <el-option v-for="t in targetsOf(i)" :key="t.field" :value="t.field" :label="`看「${t.label}」怎么答`" />
+                    </el-select>
+                    <template v-if="q.showIfField">
+                      <el-select v-model="q.showIfCodes" multiple collapse-tags collapse-tags-tooltip class="w-codes" :placeholder="readonly ? '不限' : '选了其中任意一个才出现'">
+                        <el-option v-for="c in targetCodes(i, q)" :key="c.value" :value="c.value" :label="c.label" />
+                      </el-select>
+                      <el-select v-model="q.showIfNotCodes" multiple collapse-tags collapse-tags-tooltip class="w-codes" :placeholder="readonly ? '不限' : '选了其中任意一个就不出现'">
+                        <el-option v-for="c in targetCodes(i, q)" :key="c.value" :value="c.value" :label="c.label" />
+                      </el-select>
+                    </template>
+                  </div>
+                </el-form-item>
+                <p v-if="!readonly" class="fdesc t-xs">不设 = 总是出现。设了以后，只有排在前面的那道小题答案符合条件，这道追问才出现（两个框可以只填一个）；不出现的小题求职者不用答。</p>
+              </template>
             </el-form>
 
             <!-- 数字题：范围与单位 -->
@@ -360,60 +467,120 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
               <el-form label-width="76px" label-position="left" :disabled="readonly" @submit.prevent>
                 <div class="frow">
                   <el-form-item label="最小值">
-                    <el-input-number v-model="q.min" :min="q.profileField === 'age' ? AGE_MIN : 0" :max="q.profileField === 'age' ? AGE_MAX : 999" :controls="!readonly" controls-position="right" />
+                    <el-input-number v-model="q.min" :min="q.profileField === 'age' ? AGE.min : 0" :max="q.profileField === 'age' ? AGE.max : 999" :controls="!readonly" controls-position="right" />
                   </el-form-item>
                   <el-form-item label="最大值">
-                    <el-input-number v-model="q.max" :min="q.profileField === 'age' ? AGE_MIN : 0" :max="q.profileField === 'age' ? AGE_MAX : 999" :controls="!readonly" controls-position="right" />
+                    <el-input-number v-model="q.max" :min="q.profileField === 'age' ? AGE.min : 0" :max="q.profileField === 'age' ? AGE.max : 999" :controls="!readonly" controls-position="right" />
                   </el-form-item>
                   <el-form-item label="单位">
                     <el-input v-model="q.unit" maxlength="8" class="w-unit" :placeholder="readonly ? '—' : '如：岁'" />
                   </el-form-item>
                 </div>
               </el-form>
-              <p class="t-xs">求职者端是一个大数字输入框加 − / + 按钮，超出范围不能进下一题</p>
+              <p class="t-xs">求职者端是一个大数字输入框加 − / + 按钮，超出范围不能进下一题{{ v3 && q.profileField === 'age' ? `；年龄范围只能在 ${AGE.min}–${AGE.max} 岁之间` : '' }}</p>
             </div>
 
-            <div v-else class="opts">
+            <!-- 区域选择题：没有选项 -->
+            <div v-else-if="q.questionType === 'AREA'" class="opts">
+              <p class="t-xs area-note">区域选择题没有选项：求职者依次选省、市、区县（都要选），镇 / 街道可以不填（最多 30 字）。</p>
+            </div>
+
+            <div v-else class="opts" :class="{ v3 }">
               <div v-if="q.questionType === 'MATRIX'" class="mconf">
                 <el-form label-width="76px" label-position="left" :disabled="readonly" @submit.prevent>
                   <el-form-item label="追问">
                     <el-input v-model="q.followUp" :maxlength="FOLLOW_UP_MAX" :show-word-limit="!readonly" :placeholder="readonly ? '—' : '选「看情况」时显示，如：什么情况下可以？（不填 = 不追问）'" />
                   </el-form-item>
                 </el-form>
-                <p class="t-xs">每一行是一种班次，求职者对每行选「{{ MATRIX_COLUMNS.join(' / ') }}」（固定三列）；追问只做中性提问、可不填，不要给金额</p>
+                <p class="t-xs">每一行是一个条件，求职者对每行选「{{ MATRIX_COLUMNS.join(' / ') }}」（固定三列）；追问只做中性提问，不要给金额</p>
+                <!-- 「看情况」的追问选项：固定几个，不让求职者打字 -->
+                <div v-if="v3 || q.followUpOptions.length" class="fu">
+                  <div class="fu-t">追问的固定选项（{{ q.followUpOptions.length }} / {{ FOLLOW_UP_OPTIONS_MAX }}）<span class="t-xs">某一行选了「看情况」，就让他从这里选一个；一个都不设 = 让他自己打字</span></div>
+                  <div v-for="(f, k) in q.followUpOptions" :key="f.key" class="fu-row">
+                    <el-select v-model="f.code" :disabled="readonly" :placeholder="readonly ? '—' : '选择含义'" @change="onFollowUpPick(f)">
+                      <el-option v-for="d in dictOptions('ConditionFollowUp')" :key="d.value" :value="d.value" :label="d.label" :disabled="d.value !== f.code && q.followUpOptions.some((x) => x.code === d.value)">
+                        <span class="opt-l">{{ d.label }}</span><span class="opt-c">{{ d.value }}</span>
+                      </el-option>
+                    </el-select>
+                    <el-input v-model="f.label" :disabled="readonly" maxlength="20" :placeholder="readonly ? '—' : '求职者看到的文字'" />
+                    <el-button v-if="!readonly" link size="small" type="danger" aria-label="删除追问选项" @click="q.followUpOptions.splice(k, 1)"><IconX :size="16" /></el-button>
+                    <span v-else />
+                  </div>
+                  <el-button v-if="!readonly" size="small" class="addopt" :disabled="q.followUpOptions.length >= FOLLOW_UP_OPTIONS_MAX" @click="addFollowUp(q)"><IconPlus :size="14" />新增追问选项</el-button>
+                </div>
               </div>
-              <div class="orow ohd" :class="`k-${fieldMeta(q.profileField)?.kind ?? 'enum'}`">
-                <span>编码</span><span>{{ q.questionType === 'MATRIX' ? '行文字' : '选项文字' }}</span><span>副标题</span>
-                <template v-if="fieldMeta(q.profileField)?.kind === 'range'"><span>最低（元）</span><span>最高（元）</span></template>
-                <span v-else>{{ fieldMeta(q.profileField)?.kind === 'number' ? '年限（年）' : q.questionType === 'MATRIX' ? '班次' : '画像值' }}</span>
-                <span>{{ q.profileField === 'locked_region' ? '需选城市' : '' }}</span>
+              <!-- 多选题：最多选几个、互斥选项、工种选项来源 -->
+              <div v-if="q.questionType === 'MULTI'" class="mconf">
+                <el-form label-width="76px" label-position="left" :disabled="readonly" @submit.prevent>
+                  <div class="frow">
+                    <el-form-item label="最多选">
+                      <el-input-number v-model="q.maxPick" :min="1" :max="MAX_PICK_LIMIT" :controls="!readonly" controls-position="right" :placeholder="readonly ? '不限' : '不填 = 不限'" class="w-pick" />
+                    </el-form-item>
+                    <el-form-item label="互斥选项">
+                      <el-select v-model="q.exclusive" multiple class="w-codes" :placeholder="readonly ? '无' : '选了它就不能再选别的'">
+                        <el-option v-for="o in q.options.filter((x) => x.code.trim())" :key="o.key" :value="o.code.trim()" :label="o.label || o.code" />
+                      </el-select>
+                    </el-form-item>
+                    <el-form-item label="选项来源">
+                      <el-switch v-model="q.dynamic" active-text="由在招岗位的工种自动生成" inactive-text="手工维护" />
+                    </el-form-item>
+                  </div>
+                </el-form>
+                <p v-if="q.dynamic" class="t-xs">工种选项由在招岗位的工种自动生成：求职者看到的是平台当前有在招岗位的工种（按工种字典的顺序，一个在招岗位都没有时列出全部工种），后面接下面这几个固定选项。固定选项只读，要改先把「选项来源」切到手工维护。</p>
+                <p v-else class="t-xs">手工维护：求职者只看到下面列出的选项，编码必须是工种或固定的「{{ q.profileField === 'job_reject' ? '没有' : '都没做过' }}」。平台没有在招岗位的工种不要列。</p>
+              </div>
+              <div class="orow ohd" :class="`k-${kindOf(q)}`">
+                <span>{{ kindOf(q) === 'job' ? '工种（编码）' : '编码' }}</span><span>{{ q.questionType === 'MATRIX' ? '行文字' : '选项文字' }}</span><span>副标题</span>
+                <template v-if="kindOf(q) === 'range'"><span>最低（元）</span><span>最高（元）</span><span /></template>
+                <template v-else-if="kindOf(q) === 'salary'"><span>工资档</span><span>到手下限（元）</span><span>到手上限（元）</span></template>
+                <template v-else-if="kindOf(q) !== 'job'">
+                  <span>{{ kindOf(q) === 'number' ? '年限（年）' : q.questionType === 'MATRIX' ? (v3 ? '条件' : '班次') : '画像值' }}</span>
+                  <span>{{ q.profileField === 'locked_region' ? '需选城市' : '' }}</span>
+                </template>
                 <span />
               </div>
-              <div v-for="(o, j) in q.options" :key="o.key" class="orow" :class="`k-${fieldMeta(q.profileField)?.kind ?? 'enum'}`">
-                <el-input v-model="o.code" :disabled="readonly" maxlength="4" />
-                <el-input v-model="o.label" :disabled="readonly" maxlength="40" :placeholder="readonly ? '—' : '选项文字'" />
-                <el-input v-model="o.sub" :disabled="readonly" maxlength="20" :placeholder="readonly ? '—' : '选填'" />
-                <template v-if="fieldMeta(q.profileField)?.kind === 'range'">
-                  <el-input-number v-model="o.min" :disabled="readonly" :controls="!readonly" :min="0" :max="100000" :step="500" controls-position="right" />
-                  <el-input-number v-model="o.max" :disabled="readonly" :controls="!readonly" :min="0" :max="100000" :step="500" controls-position="right" />
-                </template>
-                <el-input v-else-if="fieldMeta(q.profileField)?.kind === 'number'" v-model="o.value" :disabled="readonly" maxlength="2" :placeholder="readonly ? '—' : '年限，如 1'" />
-                <el-select v-else v-model="o.value" :disabled="readonly" filterable allow-create clearable :placeholder="readonly ? '—' : '选择画像值'">
-                  <el-option v-for="v in fieldMeta(q.profileField)?.values?.() ?? []" :key="v.value" :value="v.value" :label="v.label">
+              <div v-for="(o, j) in q.options" :key="o.key" class="orow" :class="`k-${kindOf(q)}`">
+                <!-- 工种多选：编码就是工种 -->
+                <el-select v-if="kindOf(q) === 'job'" v-model="o.code" :disabled="optRo(q)" filterable :placeholder="readonly ? '—' : '选择工种'" @change="onJobPick(q, o)">
+                  <el-option v-for="v in fieldMeta(q.profileField)?.values?.() ?? []" :key="v.value" :value="v.value" :label="v.label" :disabled="v.value !== o.code && q.options.some((x) => x.code === v.value)">
                     <span class="opt-l">{{ v.label }}</span><span class="opt-c">{{ v.value }}</span>
                   </el-option>
                 </el-select>
-                <span class="cc">
-                  <el-checkbox v-if="q.profileField === 'locked_region'" v-model="o.needRegion" :disabled="readonly" />
-                </span>
-                <span v-if="!readonly" class="oops">
+                <el-input v-else v-model="o.code" :disabled="readonly" :maxlength="v3 ? 20 : 4" :placeholder="readonly || !v3 ? '' : '跟画像值一样'" />
+                <el-input v-model="o.label" :disabled="optRo(q)" maxlength="40" :placeholder="readonly ? '—' : '选项文字'" />
+                <el-input v-model="o.sub" :disabled="optRo(q)" maxlength="20" :placeholder="readonly ? '—' : '选填'" />
+                <template v-if="kindOf(q) === 'range'">
+                  <el-input-number v-model="o.min" :disabled="readonly" :controls="!readonly" :min="0" :max="100000" :step="500" controls-position="right" />
+                  <el-input-number v-model="o.max" :disabled="readonly" :controls="!readonly" :min="0" :max="100000" :step="500" controls-position="right" />
+                  <span />
+                </template>
+                <template v-else-if="kindOf(q) === 'salary'">
+                  <el-select v-model="o.value" :disabled="readonly" :placeholder="readonly ? '—' : '选择工资档'" @change="onValuePick(q, o)">
+                    <el-option v-for="v in fieldMeta(q.profileField)?.values?.() ?? []" :key="v.value" :value="v.value" :label="v.label" />
+                  </el-select>
+                  <!-- 「不确定」这一档不用填到手区间 -->
+                  <el-input-number v-model="o.min" :disabled="readonly || o.value === 'UNKNOWN'" :controls="false" :min="0" :max="99999" :placeholder="o.value === 'UNKNOWN' ? '不用填' : ''" />
+                  <el-input-number v-model="o.max" :disabled="readonly || o.value === 'UNKNOWN'" :controls="false" :min="0" :max="99999" :placeholder="o.value === 'UNKNOWN' ? '不用填' : ''" />
+                </template>
+                <template v-else-if="kindOf(q) !== 'job'">
+                  <el-input v-if="kindOf(q) === 'number'" v-model="o.value" :disabled="readonly" maxlength="2" :placeholder="readonly ? '—' : '年限，如 1'" />
+                  <el-select v-else v-model="o.value" :disabled="readonly" filterable :allow-create="!v3" clearable :placeholder="readonly ? '—' : q.questionType === 'MATRIX' ? '选择是哪一项' : '选择画像值'" @change="onValuePick(q, o)">
+                    <el-option v-for="v in fieldMeta(q.profileField)?.values?.() ?? []" :key="v.value" :value="v.value" :label="v.label">
+                      <span class="opt-l">{{ v.label }}</span><span class="opt-c">{{ v.value }}</span>
+                    </el-option>
+                  </el-select>
+                  <span class="cc">
+                    <el-checkbox v-if="q.profileField === 'locked_region'" v-model="o.needRegion" :disabled="readonly" />
+                  </span>
+                </template>
+                <span v-if="!optRo(q)" class="oops">
                   <el-button link size="small" :disabled="j === 0" aria-label="上移" @click="move(q.options, j, -1)"><IconChevronUp :size="16" /></el-button>
                   <el-button link size="small" :disabled="j === q.options.length - 1" aria-label="下移" @click="move(q.options, j, 1)"><IconChevronDown :size="16" /></el-button>
                   <el-button link size="small" type="danger" :disabled="q.options.length <= 2" aria-label="删除选项" @click="q.options.splice(j, 1)"><IconX :size="16" /></el-button>
                 </span>
                 <span v-else />
               </div>
-              <el-button v-if="!readonly" size="small" class="addopt" :disabled="q.options.length >= MAX_OPTIONS" @click="addOption(q)">
+              <el-button v-if="!optRo(q)" size="small" class="addopt" :disabled="q.options.length >= MAX_OPTIONS" @click="addOption(q)">
                 <IconPlus :size="14" />{{ q.questionType === 'MATRIX' ? '新增一行' : '新增选项' }}（{{ q.options.length }} / {{ MAX_OPTIONS }}）
               </el-button>
             </div>
@@ -425,11 +592,11 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 
         <div v-if="!readonly" class="card addq">
           <div class="card__bd row">
-            <span class="lbl">新增题目</span>
-            <template v-if="qs.length < MAX_QUESTIONS && unusedFields.length">
+            <span class="lbl">{{ v3 ? '新增小题' : '新增题目' }}</span>
+            <template v-if="!atLimit && unusedFields.length">
               <el-button v-for="f in unusedFields" :key="f.field" size="small" @click="addQuestion(f.field)"><IconPlus :size="14" />{{ f.label }}</el-button>
             </template>
-            <span v-else class="t-xs">{{ qs.length >= MAX_QUESTIONS ? `已达 ${MAX_QUESTIONS} 题上限` : '画像字段均已使用' }}</span>
+            <span v-else class="t-xs">{{ atLimit ? (v3 ? `已达 ${MAX_ROWS} 行小题上限` : `已达 ${MAX_QUESTIONS} 题上限`) : '画像字段均已使用' }}</span>
           </div>
         </div>
       </div>
@@ -486,8 +653,21 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 .fdesc { margin: calc(-1 * var(--space-2)) 0 var(--space-3) 76px; }
 .opts { margin-top: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3) var(--space-3); background: var(--bg-fill); }
 .orow { display: grid; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; }
-.orow.k-enum, .orow.k-number { grid-template-columns: 64px minmax(140px, 2fr) minmax(72px, 1fr) minmax(130px, 1.4fr) 64px 84px; }
-.orow.k-range { grid-template-columns: 64px minmax(140px, 2fr) minmax(72px, 1fr) 110px 110px 0 84px; }
+/* 编码列：旧题库是 A–H 一个字母；题库 v3 的编码和画像值一样（如 WITHIN_30MIN），列放宽 */
+.opts { --code-w: 64px; }
+.opts.v3 { --code-w: 132px; }
+.orow.k-enum, .orow.k-number, .orow.k-input, .orow.k-area { grid-template-columns: var(--code-w) minmax(140px, 2fr) minmax(72px, 1fr) minmax(130px, 1.4fr) 64px 84px; }
+.orow.k-range { grid-template-columns: var(--code-w) minmax(140px, 2fr) minmax(72px, 1fr) 110px 110px 0 84px; }
+.orow.k-salary { grid-template-columns: var(--code-w) minmax(110px, 2fr) minmax(56px, 1fr) minmax(110px, 1.2fr) 88px 88px 84px; }
+.orow.k-job { grid-template-columns: minmax(170px, 1.4fr) minmax(140px, 2fr) minmax(72px, 1fr) 84px; }
+.w-group { width: 96px; }
+.w-pick { width: 128px; }
+.w-codes { width: 240px; }
+.showif { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.area-note { margin: var(--space-1) 0 0; }
+.fu { margin-top: var(--space-2); }
+.fu-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: var(--font-size-min); font-weight: var(--font-weight-medium); color: var(--text-2); padding-bottom: var(--space-1); }
+.fu-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(160px, 2fr) 24px; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; }
 .ohd { font-size: var(--font-size-min); color: var(--text-2); font-weight: var(--font-weight-medium); padding-bottom: var(--space-1); }
 /* 下拉选项：左边中文名，右边编码 */
 .opt-l { margin-right: var(--space-3); }
@@ -499,7 +679,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 .oops .el-button { min-width: 24px; min-height: 24px; }
 .oops .el-button + .el-button { margin-left: var(--space-1); }
 .addopt { margin-top: var(--space-2); }
-.orow.k-matrix { grid-template-columns: 64px minmax(140px, 2fr) minmax(72px, 1fr) minmax(130px, 1.4fr) 64px 84px; }
+.orow.k-matrix { grid-template-columns: var(--code-w) minmax(140px, 2fr) minmax(72px, 1fr) minmax(130px, 1.4fr) 64px 84px; }
 .nconf .frow :deep(.el-form-item) { margin-bottom: var(--space-2); }
 .mconf { padding-bottom: var(--space-2); margin-bottom: var(--space-2); border-bottom: 1px solid var(--divider); }
 .mconf :deep(.el-form-item) { margin-bottom: var(--space-1); }

@@ -19,11 +19,14 @@ public class MatchSession {
     /** ALL_PLATFORM / OWN_COMPANY */
     private String scope;
     private String scopeCompanyId;
-    /** JSON 数组 [{seq, code, region}] */
+    /** JSON 数组：ProfileBuilder.Answer（v3：seq + code / codes / area / number / matrix / notes） */
     private String answers;
-    /** JSON：MatchProfile */
+    /** JSON：MatchProfile（profile_version = 3）；更早的会话是旧结构，统一用 MatchProfile.read 读取 */
     private String profile;
+    /** 画像结构版本：3 = D-65 的 v3 画像；null = 旧结构 */
     private Integer profileVersion;
+    /** JSON 字符串数组：本次画像用到的默认策略标记（V1_7_8） */
+    private String defaultFlags;
     /** MATCHED / NO_MATCH */
     private String status;
     private LocalDateTime startedAt;

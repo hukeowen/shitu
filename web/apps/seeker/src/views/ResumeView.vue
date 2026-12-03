@@ -10,9 +10,13 @@ import { formatServerTime } from '@/utils/time'
  * S-29 我的简历（C-504）：上半部分是只读的用工档案（实名信息、当前在岗、历史项目、考勤异常），
  * 下半部分本人可编辑（期望工种 / 地点、工作年限、技能标签、微信、紧急联系人、简介）。证件附件本期不做。
  */
-const { label } = useDict()
+const { label, options } = useDict()
 
-const JOB_TYPES = ['ELECTRONICS', 'GENERAL', 'WAREHOUSE', 'MACHINING', 'QC']
+/** 工种取字典（D-65 扩充到 12 个）；字典还没加载到时先用原来的 5 个 */
+const JOB_TYPES = computed(() => {
+  const all = options('JobType').map((o) => o.value)
+  return all.length ? all : ['ELECTRONICS', 'GENERAL', 'WAREHOUSE', 'MACHINING', 'QC']
+})
 const MAX_REGIONS = 5
 const MAX_TAGS = 10
 const MAX_INTRO = 500

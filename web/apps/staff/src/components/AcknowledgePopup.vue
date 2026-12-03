@@ -3,6 +3,7 @@ import { shNowMs, shNow } from '@/utils/time'
 import { computed, reactive, ref, watch } from 'vue'
 import { showSuccessToast, showToast, type PickerOption } from 'vant'
 import { errorMessage, isApiError, tenantApi, type ApplicationBatchResult, type SiteApplication } from '@shitu/api-client'
+import ProfileTagList from '@/components/ProfileTagList.vue'
 import { IconCheck } from '@shitu/ui-icons'
 import { useAuthStore } from '@/stores/auth'
 import { fmtFull, nextWorkday9, parseLocal, toLocalIso } from '@/utils/time'
@@ -51,9 +52,27 @@ const isRepush = computed(() => (multi.value.length ? false : (props.application
 const title = computed(() => (multi.value.length ? '批量知悉并推送面试信息' : isRepush.value ? '修改面试信息' : '知悉并推送面试信息'))
 const allDocs = computed(() => [...PRESET_DOCS, ...customDocs.value])
 
+/**
+ * 知悉前先看一眼求职者答题时怎么说的（D-65 驻场要求一）：做过 / 不做的工种、上一份到手档位、通勤、班次体力、住哪、多久能到。
+ * 只看不能改；不显示最低工资金额。批量时不逐个显示。null = 还没取到，'fail' = 没取到（不影响推送）
+ */
+const profile = ref<string[] | null | 'fail'>(null)
+async function loadProfile(app: SiteApplication) {
+  profile.value = null
+  try {
+    const d = await tenantApi.applicationInsight(app.applicationId)
+    if (lead.value?.applicationId === app.applicationId) profile.value = d.profileTags
+  } catch {
+    if (lead.value?.applicationId === app.applicationId) profile.value = 'fail'
+  }
+}
+
 watch(show, (v) => {
   if (v) submitError.value = ''
-  if (v && lead.value) void prefill(lead.value)
+  if (v && lead.value) {
+    void prefill(lead.value)
+    if (!multi.value.length) void loadProfile(lead.value)
+  }
 })
 watch([form, customDocs], () => (rejected.value = false), { deep: true })
 
@@ -235,6 +254,7 @@ async function submit() {
             <span>{{ multiNames }}</span>
           </div>
         </section>
+        <p v-if="multi.length" class="tip">每个人答题时怎么说的（做过什么、能接受什么班、多久能到），可以回到列表点开他的报名查看。</p>
         <section v-else class="who">
           <div class="avatar">{{ lead.seekerName.slice(0, 1) }}</div>
           <div class="flex1">
@@ -242,6 +262,16 @@ async function submit() {
             <span>{{ lead.jobTitle ?? '—' }}<template v-if="lead.projectName"> · {{ lead.projectName }}</template></span>
           </div>
         </section>
+
+        <van-cell-group v-if="!multi.length" inset class="grp">
+          <div class="docs-hd">他答题时怎么说的<span>（只能看，不能改）</span></div>
+          <div class="prof">
+            <p v-if="profile === null" class="prof-p">正在加载…</p>
+            <p v-else-if="profile === 'fail'" class="prof-p">没有加载出来，不影响推送。<button type="button" class="prof-retry" @click="loadProfile(lead)">重新加载</button></p>
+            <ProfileTagList v-else-if="profile.length" :tags="profile" />
+            <p v-else class="prof-p">他没有答过题（由驻场或经纪人推荐报名）。</p>
+          </div>
+        </van-cell-group>
 
         <van-cell-group inset class="grp">
           <van-field
@@ -338,6 +368,9 @@ async function submit() {
 .chip .ck { display: none; }
 .chip.on { padding: 0 var(--space-3) 0 var(--space-2); border-color: var(--primary); background: var(--primary-bg); color: var(--primary-text); }
 .chip.on .ck { display: inline-block; }
+.prof { padding: 4px 16px 14px; }
+.prof-p { margin: 0; font-size: var(--font-size-body); line-height: 22px; color: var(--text-3); }
+.prof-retry { min-height: var(--control-height); padding: 0 var(--space-2); border: 0; background: none; font: inherit; color: var(--primary); }
 .custom { display: flex; gap: 8px; align-items: center; padding: 8px 16px 14px; }
 .custom-in { flex: 1; min-width: 0; height: var(--control-height); padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-control); font-size: 16px; background: var(--bg-page); color: var(--text-1); outline: none; }
 .custom-in:focus { border-color: var(--primary); background: var(--bg-card); }

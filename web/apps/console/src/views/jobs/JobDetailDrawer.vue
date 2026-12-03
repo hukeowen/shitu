@@ -4,6 +4,7 @@ import { errorMessage, tenantApi, useDict, type JobAuditRecord, type JobView } f
 import { IconCircleExclamationPoint, IconClock, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import DictTag from '@/components/DictTag.vue'
 import { fmtDateTime, salaryRange } from '@/utils/format'
+import { dormText, jobTagList, missingTagFields, salaryStructureText, tagsPending } from './jobTags'
 
 /** 岗位详情抽屉：完整字段 + 平台审核轨迹（规范第 5 类：分块，字段用两列描述列表） */
 const props = defineProps<{ jobId: string | null }>()
@@ -45,15 +46,12 @@ watch(
   { immediate: true },
 )
 
-const dorm = computed(() => {
-  const j = job.value
-  if (!j?.dormProvided) return '不提供住宿'
-  const parts = ['包住']
-  if (j.dormRoomSize) parts.push(`${j.dormRoomSize} 人间`)
-  if (j.dormAircon) parts.push('空调')
-  if (j.dormPrivateBath) parts.push('独立卫浴')
-  return parts.join(' · ')
-})
+/** 字典中文名；没填显示「未填」（只会出现在标签改版前的旧岗位上） */
+const tag = (type: string, v?: string | null) => (v ? label(type, v) : '未填')
+const yesNo = (v: boolean | null | undefined, yes: string, no: string) => (v == null ? '未填' : v ? yes : no)
+const dorm = computed(() => (job.value ? dormText(job.value) || '未填' : ''))
+/** 标签没补齐时还缺的项（中文名）；齐全为 null */
+const pending = computed(() => (job.value && tagsPending(job.value) ? missingTagFields(job.value).map((m) => m.name) : null))
 </script>
 
 <template>
@@ -68,10 +66,15 @@ const dorm = computed(() => {
       <template v-else-if="job">
         <div class="hd">
           <DictTag type="JobStatus" :value="job.status" />
-          <span class="status-tag">{{ label('JobType', job.jobType) }}</span>
+          <span v-for="(t, i) in jobTagList(job)" :key="t" class="status-tag" :title="i === 0 ? '主工种' : undefined">{{ label('JobType', t) }}</span>
           <span class="status-tag">{{ label('ShiftType', job.shiftType) }}</span>
+          <span v-if="pending" class="status-tag status-tag--warning">标签待补全</span>
           <span class="spacer" />
-          <span class="salary">{{ salaryRange(job.salaryMin, job.salaryMax) }}<small>元/月（综合）</small></span>
+          <span class="salary">{{ salaryRange(job.salaryMin, job.salaryMax) }}<small>元/月（综合到手）</small></span>
+        </div>
+        <div v-if="pending" class="notice-bar notice-bar--warn hd-tip">
+          <IconTriangleExclamationPoint :size="16" class="notice-bar-i" />
+          <span><b>标签待补全：</b>{{ pending.length ? `还缺 ${pending.join('、')}。` : '' }}标签不齐的岗位不会推荐给求职者，请在岗位列表点「编辑」补齐。</span>
         </div>
         <div v-if="job.auditRemark && (job.status === 'REJECTED' || job.status === 'FORCE_OFFLINE')" class="notice-bar notice-bar--danger hd-tip">
           <IconTriangleExclamationPoint :size="16" class="notice-bar-i" />
@@ -94,16 +97,38 @@ const dorm = computed(() => {
         </section>
 
         <section class="blk">
-          <h4 class="blk-t">食宿</h4>
+          <h4 class="blk-t">薪资</h4>
           <dl class="desc-list">
-            <div><dt>吃</dt><dd>{{ job.mealProvided ? '包吃' : '不包吃' }}</dd></div>
-            <div><dt>住</dt><dd>{{ dorm }}</dd></div>
+            <div><dt>月综合到手</dt><dd>{{ salaryRange(job.salaryMin, job.salaryMax) }} 元</dd></div>
+            <div><dt>发薪方式</dt><dd>{{ tag('PayFrequency', job.payFrequency) }}</dd></div>
+            <div class="full"><dt>薪资构成</dt><dd>{{ salaryStructureText(job) || '未填' }}</dd></div>
           </dl>
         </section>
 
         <section class="blk">
-          <h4 class="blk-t">要求</h4>
+          <h4 class="blk-t">工作条件</h4>
           <dl class="desc-list">
+            <div><dt>班次</dt><dd>{{ tag('ShiftType', job.shiftType) }}</dd></div>
+            <div><dt>站坐类型</dt><dd>{{ tag('StandType', job.standType) }}</dd></div>
+            <div><dt>体力强度</dt><dd>{{ tag('PhysicalLevel', job.physicalLevel) }}</dd></div>
+            <div><dt>加班要求</dt><dd>{{ tag('OvertimeReq', job.overtimeReq) }}</dd></div>
+          </dl>
+        </section>
+
+        <section class="blk">
+          <h4 class="blk-t">食宿</h4>
+          <dl class="desc-list">
+            <div><dt>住宿条件</dt><dd>{{ dorm }}</dd></div>
+            <div><dt>餐饮条件</dt><dd>{{ tag('MealType', job.mealType) }}</dd></div>
+          </dl>
+        </section>
+
+        <section class="blk">
+          <h4 class="blk-t">到岗与要求</h4>
+          <dl class="desc-list">
+            <div><dt>最晚到岗要求</dt><dd>{{ tag('LatestArrival', job.latestArrival) }}</dd></div>
+            <div><dt>新手友好</dt><dd>{{ yesNo(job.newbieFriendly, '新手可以做', '需要有经验') }}</dd></div>
+            <div><dt>培训</dt><dd>{{ yesNo(job.trainingProvided, '提供培训', '不提供培训') }}</dd></div>
             <div><dt>年龄</dt><dd>{{ job.ageMin }}–{{ job.ageMax }} 岁</dd></div>
             <div><dt>工作经验</dt><dd>{{ job.minWorkYears ? `${job.minWorkYears} 年以上` : '不限' }}</dd></div>
             <div class="full">

@@ -89,7 +89,7 @@ public class SeekerJourneyController {
     public record StepRequest(@jakarta.validation.constraints.Min(1) int seq) {
     }
 
-    @Operation(summary = "答题进度埋点：进到第 seq 题（只用于统计各题流失，不影响答题）")
+    @Operation(summary = "答题进度埋点：进到第 seq 道大题（题库 v3 起传大题号 groupNo；只用于统计各题流失，不影响答题）")
     @PostMapping("/quiz/step")
     public ApiResponse<Void> quizStep(@Valid @RequestBody StepRequest req) {
         reports.quizStep(CurrentUser.subjectId(), req.seq());
@@ -100,7 +100,7 @@ public class SeekerJourneyController {
     @GetMapping("/quiz")
     public ApiResponse<QuizService.QuizView> quiz() {
         reports.quizOpened(CurrentUser.subjectId());
-        return ApiResponse.ok(quiz.active());
+        return ApiResponse.ok(quiz.activeForSeeker());
     }
 
     @Operation(summary = "提交答案并匹配（报名锁定期返回 LC_4003）")

@@ -3,10 +3,18 @@ package com.shitu.job;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.shitu.common.api.PageResult;
+import com.shitu.common.enums.DormType;
 import com.shitu.common.enums.JobStatus;
 import com.shitu.common.enums.JobType;
+import com.shitu.common.enums.LatestArrival;
+import com.shitu.common.enums.MealType;
+import com.shitu.common.enums.OvertimeReq;
+import com.shitu.common.enums.PayFrequency;
+import com.shitu.common.enums.PhysicalLevel;
 import com.shitu.common.enums.ProjectStatus;
+import com.shitu.common.enums.SalaryPart;
 import com.shitu.common.enums.ShiftType;
+import com.shitu.common.enums.StandType;
 import com.shitu.common.exception.BizException;
 import com.shitu.common.exception.ErrorCode;
 import com.shitu.framework.audit.AuditLogger;
@@ -50,10 +58,32 @@ public class JobService {
     private static final Set<JobStatus> OFFLINE_FROM = EnumSet.of(JobStatus.PENDING_AUDIT, JobStatus.REJECTED,
             JobStatus.RECRUITING, JobStatus.PAUSED);
 
-    public record JobCommand(String projectId, String title, JobType jobType, Boolean factoryJob,
-                             BigDecimal salaryMin, BigDecimal salaryMax, ShiftType shiftType,
-                             Boolean dormProvided, Integer dormRoomSize, Boolean dormAircon, Boolean dormPrivateBath,
-                             Boolean mealProvided, Integer minWorkYears, Integer ageMin, Integer ageMax,
+    /** 岗位年龄要求的合法范围（D-65）。 */
+    public static final int AGE_MIN = 18;
+    public static final int AGE_MAX = 60;
+    /** 一个岗位最多挂几个工种标签。 */
+    public static final int MAX_JOB_TAGS = 5;
+
+    /**
+     * 建岗 / 编辑请求。D-65 结构化标签全部必填（缺一项不能提交审核）：
+     * jobTags、payFrequency、salaryStructure、shiftType、standType、physicalLevel、overtimeReq、dormType、mealType、
+     * latestArrival、newbieFriendly、trainingProvided。
+     *
+     * @param jobTags         工种标签（至少 1 个，第一个作为主工种写入 job_type）
+     * @param salaryMin       月综合到手工资下限（到手口径，不是底薪）
+     * @param salaryStructure 薪资结构（至少 1 项；只用于展示）
+     * @param dormType        住宿条件；dorm_provided 由它推出，宿舍几人间 / 空调 / 独卫只在有宿舍时保留
+     * @param mealType        餐饮条件；meal_provided 由它推出
+     * @param ageMin          年龄下限，不填按 18；合法范围 18–60
+     * @param ageMax          年龄上限，不填按 45
+     */
+    public record JobCommand(String projectId, String title, List<JobType> jobTags, Boolean factoryJob,
+                             BigDecimal salaryMin, BigDecimal salaryMax, PayFrequency payFrequency,
+                             List<SalaryPart> salaryStructure, ShiftType shiftType, StandType standType,
+                             PhysicalLevel physicalLevel, OvertimeReq overtimeReq, DormType dormType,
+                             Integer dormRoomSize, Boolean dormAircon, Boolean dormPrivateBath, MealType mealType,
+                             Integer minWorkYears, Integer ageMin, Integer ageMax, LatestArrival latestArrival,
+                             Boolean newbieFriendly, Boolean trainingProvided,
                              String duties, String benefits, List<String> requiredDocuments, String notes,
                              String interviewAddress, String interviewTimeDesc, Integer quotaTotal) {
     }
@@ -62,12 +92,23 @@ public class JobService {
                            Integer page, Integer pageSize) {
     }
 
-    /** 租户视图：不含平台权重（R-14）。 */
+    /**
+     * 租户视图：不含平台权重（R-14）。
+     *
+     * @param jobType      主工种（= jobTags 第一个）
+     * @param dormProvided 由 dormType 推出
+     * @param mealProvided 由 mealType 推出
+     * @param tagsComplete 结构化标签是否齐全；不齐的岗位不进推荐池（迁移前的旧岗位已补默认值，一般为 true）
+     */
     public record JobView(String jobId, String companyId, String companyName, String projectId, String projectName,
                           String city, String clientId, String clientName, String title, JobType jobType,
-                          boolean factoryJob, BigDecimal salaryMin, BigDecimal salaryMax, ShiftType shiftType,
-                          boolean dormProvided, Integer dormRoomSize, Boolean dormAircon, Boolean dormPrivateBath,
-                          boolean mealProvided, int minWorkYears, int ageMin, int ageMax, String duties,
+                          List<JobType> jobTags, boolean factoryJob, BigDecimal salaryMin, BigDecimal salaryMax,
+                          PayFrequency payFrequency, List<String> salaryStructure, ShiftType shiftType,
+                          StandType standType, PhysicalLevel physicalLevel, OvertimeReq overtimeReq,
+                          boolean dormProvided, DormType dormType, Integer dormRoomSize, Boolean dormAircon,
+                          Boolean dormPrivateBath, boolean mealProvided, MealType mealType, int minWorkYears,
+                          int ageMin, int ageMax, LatestArrival latestArrival, Boolean newbieFriendly,
+                          Boolean trainingProvided, boolean tagsComplete, String duties,
                           String benefits, List<String> requiredDocuments, String notes, String interviewAddress,
                           String interviewTimeDesc, int quotaTotal, int quotaRemaining, int quotaOccupied,
                           JobStatus status, String auditRemark, LocalDateTime submittedAt, LocalDateTime postedAt,
@@ -372,16 +413,18 @@ public class JobService {
     static void validate(JobCommand c) {
         req(c.projectId() != null && !c.projectId().isBlank(), "请选择项目");
         req(c.title() != null && !c.title().isBlank() && c.title().trim().length() <= 64, "请填写岗位名称（64 字以内）");
-        req(c.jobType() != null, "请选择工种");
-        req(c.shiftType() != null, "请选择班次");
+        List<String> missing = missingTags(c);
+        req(missing.isEmpty(), "岗位标签还没填完整，缺：" + String.join("、", missing) + "。补齐后才能提交审核");
+        req(c.jobTags().size() <= MAX_JOB_TAGS, "工种标签最多选 " + MAX_JOB_TAGS + " 个");
         req(c.salaryMin() != null && c.salaryMax() != null && c.salaryMin().signum() > 0
-                && c.salaryMin().compareTo(c.salaryMax()) <= 0 && c.salaryMax().compareTo(new BigDecimal("100000")) < 0,
-                "月综合薪资范围不正确");
-        int ageMin = c.ageMin() == null ? 18 : c.ageMin();
+                && c.salaryMax().compareTo(new BigDecimal("100000")) < 0, "月综合到手薪资范围不正确");
+        req(c.salaryMin().compareTo(c.salaryMax()) <= 0, "月综合到手薪资的下限不能高于上限");
+        int ageMin = c.ageMin() == null ? AGE_MIN : c.ageMin();
         int ageMax = c.ageMax() == null ? 45 : c.ageMax();
-        req(ageMin >= 16 && ageMax <= 65 && ageMin <= ageMax, "年龄要求为 16–65 岁");
+        req(ageMin <= ageMax, "年龄下限不能大于年龄上限");
+        req(ageMin >= AGE_MIN && ageMax <= AGE_MAX, "年龄要求须在 " + AGE_MIN + "–" + AGE_MAX + " 岁之间");
         req(c.minWorkYears() == null || (c.minWorkYears() >= 0 && c.minWorkYears() <= 3), "工作经验要求不正确");
-        req(!Boolean.TRUE.equals(c.dormProvided()) || c.dormRoomSize() == null
+        req(!hasDorm(c.dormType()) || c.dormRoomSize() == null
                 || (c.dormRoomSize() >= 1 && c.dormRoomSize() <= 20), "宿舍人数不正确");
         req(c.duties() != null && !c.duties().isBlank() && c.duties().length() <= 2000, "请填写岗位职责（2000 字以内）");
         req(c.interviewAddress() != null && !c.interviewAddress().isBlank(), "请填写面试地址");
@@ -393,21 +436,83 @@ public class JobService {
         BizException.check(ok, ErrorCode.JOB_FIELD_INVALID, msg);
     }
 
+    /**
+     * D-65：结构化标签缺哪几项（中文名，按表单顺序）。全部齐全返回空列表。
+     */
+    static List<String> missingTags(JobCommand c) {
+        List<String> m = new java.util.ArrayList<>();
+        if (c.jobTags() == null || c.jobTags().stream().noneMatch(java.util.Objects::nonNull)) {
+            m.add("工种标签");
+        }
+        if (c.payFrequency() == null) {
+            m.add("发薪方式");
+        }
+        if (c.salaryStructure() == null || c.salaryStructure().stream().noneMatch(java.util.Objects::nonNull)) {
+            m.add("薪资结构");
+        }
+        if (c.shiftType() == null) {
+            m.add("班次");
+        }
+        if (c.standType() == null) {
+            m.add("站坐类型");
+        }
+        if (c.physicalLevel() == null) {
+            m.add("体力强度");
+        }
+        if (c.overtimeReq() == null) {
+            m.add("加班要求");
+        }
+        if (c.dormType() == null) {
+            m.add("住宿条件");
+        }
+        if (c.mealType() == null) {
+            m.add("餐饮条件");
+        }
+        if (c.latestArrival() == null) {
+            m.add("最晚到岗要求");
+        }
+        if (c.newbieFriendly() == null) {
+            m.add("是否新手友好");
+        }
+        if (c.trainingProvided() == null) {
+            m.add("是否提供培训");
+        }
+        return m;
+    }
+
+    /** 有宿舍（收费或不收费）；补助 / 待确认都不算。 */
+    public static boolean hasDorm(DormType t) {
+        return t == DormType.PROVIDED_FREE || t == DormType.PROVIDED_PAID;
+    }
+
     private static void apply(Job j, JobCommand c) {
         j.setTitle(c.title().trim());
-        j.setJobType(c.jobType());
+        List<JobType> tags = c.jobTags().stream().filter(java.util.Objects::nonNull).distinct().toList();
+        j.setJobTags(tags.stream().map(Enum::name).toList());
+        j.setJobType(tags.get(0));
         j.setFactoryJob(c.factoryJob() == null || c.factoryJob());
         j.setSalaryMin(c.salaryMin());
         j.setSalaryMax(c.salaryMax());
+        j.setPayFrequency(c.payFrequency());
+        j.setSalaryStructure(c.salaryStructure().stream().filter(java.util.Objects::nonNull).distinct().map(Enum::name).toList());
         j.setShiftType(c.shiftType());
-        boolean dorm = Boolean.TRUE.equals(c.dormProvided());
+        j.setStandType(c.standType());
+        j.setPhysicalLevel(c.physicalLevel());
+        j.setOvertimeReq(c.overtimeReq());
+        // dorm_provided / meal_provided 由结构化标签推出，始终与之同步
+        boolean dorm = hasDorm(c.dormType());
+        j.setDormType(c.dormType());
         j.setDormProvided(dorm);
         j.setDormRoomSize(dorm ? c.dormRoomSize() : null);
         j.setDormAircon(dorm ? c.dormAircon() : null);
         j.setDormPrivateBath(dorm ? c.dormPrivateBath() : null);
-        j.setMealProvided(Boolean.TRUE.equals(c.mealProvided()));
+        j.setMealType(c.mealType());
+        j.setMealProvided(c.mealType() == MealType.FREE_MEAL);
+        j.setLatestArrival(c.latestArrival());
+        j.setNewbieFriendly(c.newbieFriendly());
+        j.setTrainingProvided(c.trainingProvided());
         j.setMinWorkYears(c.minWorkYears() == null ? 0 : c.minWorkYears());
-        j.setAgeMin(c.ageMin() == null ? 18 : c.ageMin());
+        j.setAgeMin(c.ageMin() == null ? AGE_MIN : c.ageMin());
         j.setAgeMax(c.ageMax() == null ? 45 : c.ageMax());
         j.setDuties(c.duties().trim());
         j.setBenefits(c.benefits());
@@ -429,10 +534,14 @@ public class JobService {
             Project pr = projects.find(j.getProjectId());
             return new JobView(j.getJobId(), j.getCompanyId(), companyNames.get(j.getCompanyId()), j.getProjectId(),
                     projectNames.get(j.getProjectId()), pr == null ? null : pr.getCity(), j.getClientId(),
-                    clientNames.get(j.getClientId()), j.getTitle(), j.getJobType(), Boolean.TRUE.equals(j.getFactoryJob()),
-                    j.getSalaryMin(), j.getSalaryMax(), j.getShiftType(), Boolean.TRUE.equals(j.getDormProvided()),
+                    clientNames.get(j.getClientId()), j.getTitle(), j.getJobType(), j.tags(),
+                    Boolean.TRUE.equals(j.getFactoryJob()), j.getSalaryMin(), j.getSalaryMax(), j.getPayFrequency(),
+                    j.getSalaryStructure() == null ? List.of() : j.getSalaryStructure(), j.getShiftType(),
+                    j.getStandType(), j.getPhysicalLevel(), j.getOvertimeReq(),
+                    Boolean.TRUE.equals(j.getDormProvided()), j.getDormType(),
                     j.getDormRoomSize(), j.getDormAircon(), j.getDormPrivateBath(), Boolean.TRUE.equals(j.getMealProvided()),
-                    j.getMinWorkYears(), j.getAgeMin(), j.getAgeMax(), j.getDuties(), j.getBenefits(),
+                    j.getMealType(), j.getMinWorkYears(), j.getAgeMin(), j.getAgeMax(), j.getLatestArrival(),
+                    j.getNewbieFriendly(), j.getTrainingProvided(), j.tagsComplete(), j.getDuties(), j.getBenefits(),
                     j.getRequiredDocuments(), j.getNotes(), j.getInterviewAddress(), j.getInterviewTimeDesc(),
                     j.getQuotaTotal(), j.getQuotaRemaining(), j.occupied(), j.getJobStatus(), j.getAuditRemark(),
                     j.getSubmittedAt(), j.getPostedAt(), j.getLastInfoUpdateAt(), j.getCreatedAt(),

@@ -32,12 +32,16 @@ export default (h) => {
       await h.answerQuiz()
       await ui.click('看看有哪些活')
 
-      // 打码预览：有卡片、有「看完整岗位 / 报名」、公司只说「××一家劳务公司」、有按到手工资排的小字
+      // 打码预览（D-65）：有卡片、有「看完整岗位 / 报名」、公司只说「××一家劳务公司」；每张卡有三档匹配度（不出数字）、为什么推荐、风险提示
       await ui.see('看完整岗位 / 报名', 20000)
       // 扫公司码进来的人知道是哪家公司：卡片写这家公司，地址和名额留到登录后
       await ui.see('地址、名额登录后显示')
-      await ui.see('按到手工资高低')
+      await ui.see(/匹配度(较高|中等|一般)/)
+      await ui.see('为什么推荐')
+      await ui.see('风险提示')
       const text = await ui.bodyText()
+      if (/匹配度\s*\d/.test(text)) throw new Error('预览页出现了匹配度数字')
+      if (text.includes('按到手工资高低')) throw new Error('预览页还有「按工资排位」的旧说明')
       const addr = one(`SELECT address FROM project WHERE company_id = '${companyId}' AND address IS NOT NULL LIMIT 1`)
       if (addr && text.includes(addr)) throw new Error('预览卡片露出了项目地址：' + addr)
       if ((await ui.url()) !== '/match/preview') throw new Error('答完题没有到预览页：' + (await ui.url()))
@@ -55,6 +59,11 @@ export default (h) => {
       await ui.see('为你锁定', 20000)
       if ((await ui.url()) !== '/match/result') throw new Error('登录后没有落到匹配结果页：' + (await ui.url()))
       await ui.see('查看并报名')
+      // 正式结果页同样是三档匹配度 + 为什么推荐 + 风险提示，并且能改答案
+      await ui.see(/匹配度(较高|中等|一般)/)
+      await ui.see('为什么推荐')
+      await ui.see('风险提示')
+      await ui.see('修改答案')
 
       const userId = userIdOf(phone)
       h.expectDb(`SELECT bound_company_id FROM \`user\` WHERE user_id = '${userId}'`, companyId)

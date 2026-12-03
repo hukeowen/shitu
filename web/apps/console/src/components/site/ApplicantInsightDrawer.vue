@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { errorMessage, tenantApi, useDict, type ApplicationInsight, type SiteApplication } from '@shitu/api-client'
 import { IconCircleExclamationPoint } from '@shitu/ui-icons'
 import DictTag from '@/components/DictTag.vue'
+import ProfileTagList from './ProfileTagList.vue'
 import { fmtDateTime } from '@/utils/format'
 
 /** 求职者画像（M-04）：画像标签、匹配记录、在本公司的历史报名。只含本公司的岗位与报名。 */
@@ -44,8 +45,8 @@ watch(open, (v) => {
       <template v-else-if="data && app">
         <dl class="job"><dt>报名岗位</dt><dd><b>{{ app.jobTitle }}</b><span class="hint"> · {{ app.projectName }}</span></dd></dl>
 
-        <h4>画像标签</h4>
-        <div v-if="data.profileTags.length" class="chips"><span v-for="t in data.profileTags" :key="t" class="status-tag">{{ t }}</span></div>
+        <h4>问薪画像</h4>
+        <ProfileTagList v-if="data.profileTags.length" :tags="data.profileTags" />
         <p v-else class="hint">没有答题记录（由驻场 / 经纪人推荐报名）</p>
 
         <h4>匹配记录</h4>
@@ -53,7 +54,7 @@ watch(open, (v) => {
         <div v-for="(m, i) in data.matchRecords" :key="i" class="rec">
           <div class="rec-hd"><span class="hint">{{ fmtDateTime(m.matchedAt) }}</span><span v-if="m.source" class="status-tag status-tag--success">本次报名来自这次匹配</span></div>
           <div v-for="j in m.jobs" :key="j.jobId" class="rec-job">
-            <div class="rec-t"><span :class="{ strong: j.appliedJob }">{{ j.title }}</span><b class="score">{{ Number(j.matchScore).toFixed(0) }}%</b></div>
+            <div class="rec-t"><span :class="{ strong: j.appliedJob }">{{ j.title }}</span><b class="score">{{ Number(j.matchScore).toFixed(0) }} 分</b></div>
             <div v-if="j.reasonText" class="hint">{{ j.reasonText }}</div>
           </div>
         </div>
@@ -77,7 +78,6 @@ watch(open, (v) => {
 .job dd { margin: 0; }
 h4 { margin: var(--space-6) 0 var(--space-3); font-size: var(--font-size-section); font-weight: var(--font-weight-semibold); color: var(--text-1); }
 .hint { margin: 0; font-size: var(--font-size-aux); line-height: 1.6; color: var(--text-3); }
-.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .rec { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); margin-bottom: var(--space-2); }
 .rec-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
 .rec-job { padding: var(--space-2) 0; border-top: 1px solid var(--divider); }

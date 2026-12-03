@@ -96,12 +96,8 @@ abstract class FlowItSupport {
     }
 
     String job(Company c, String projectId, String title, int quota) throws Exception {
-        String jobId = data(call(post("/api/v1/tenant/jobs"), c.pm(), Map.ofEntries(Map.entry("projectId", projectId),
-                Map.entry("title", title), Map.entry("jobType", "ELECTRONICS"), Map.entry("salaryMin", 5500),
-                Map.entry("salaryMax", 6800), Map.entry("shiftType", "LONG_DAY"), Map.entry("dormProvided", true),
-                Map.entry("dormRoomSize", 4), Map.entry("dormAircon", true), Map.entry("mealProvided", true),
-                Map.entry("duties", "贴片机上下料、目检"), Map.entry("interviewAddress", city + "工业园东门"),
-                Map.entry("quotaTotal", quota)))).get("jobId").asText();
+        String jobId = data(call(post("/api/v1/tenant/jobs"), c.pm(), jobReq(projectId, title, city + "工业园东门", quota)))
+                .get("jobId").asText();
         data(call(post("/api/v1/ops/jobs/" + jobId + "/approve"), ops, Map.of()));
         return jobId;
     }
@@ -122,16 +118,69 @@ abstract class FlowItSupport {
         return data(call(post("/api/v1/seeker/applications"), seeker, Map.of("jobId", jobId))).get("applicationId").asText();
     }
 
-    /** 题库 v2 第 5 题：白班 / 长白班接受，两班倒看情况，夜班不接受（测试岗位都是长白班）。 */
-    static final Map<String, String> SHIFT_OK = Map.of("DAY", "ACCEPT", "TWO_SHIFT", "DEPENDS", "NIGHT", "REJECT",
-            "LONG_DAY", "ACCEPT");
+    /**
+     * 测试岗位的请求体（D-65 结构化标签齐全）：电子厂、到手 5500–6800、月结、长白班、站坐结合、体力中等、每天加班 2 小时、
+     * 有宿舍（不收费）、有工作餐、随时到岗（急招）、新手友好、提供培训。
+     */
+    static Map<String, Object> jobReq(String projectId, String title, String interviewAddress, int quota) {
+        Map<String, Object> m = new java.util.HashMap<>();
+        m.put("projectId", projectId);
+        m.put("title", title);
+        m.put("jobTags", List.of("ELECTRONICS"));
+        m.put("salaryMin", 5500);
+        m.put("salaryMax", 6800);
+        m.put("payFrequency", "MONTHLY");
+        m.put("salaryStructure", List.of("BASE", "OVERTIME"));
+        m.put("shiftType", "LONG_DAY");
+        m.put("standType", "MIXED");
+        m.put("physicalLevel", "MEDIUM");
+        m.put("overtimeReq", "DAILY_2H");
+        m.put("dormType", "PROVIDED_FREE");
+        m.put("dormRoomSize", 4);
+        m.put("dormAircon", true);
+        m.put("mealType", "FREE_MEAL");
+        m.put("latestArrival", "ANYTIME");
+        m.put("newbieFriendly", true);
+        m.put("trainingProvided", true);
+        m.put("duties", "贴片机上下料、目检");
+        m.put("interviewAddress", interviewAddress);
+        m.put("requiredDocuments", List.of("身份证"));
+        m.put("quotaTotal", quota);
+        return m;
+    }
 
-    /** 题库 v2：进厂 / 锁定本测试城市 / 电子 / 30 岁 / 班次见上 / 要住宿 / 1–3 年。 */
+    /** 题库 v3 第 5 题：夜班 / 两班倒不接受，其余都接受（测试岗位都是长白班）。 */
+    static final Map<String, String> CONDITIONS_OK = Map.of("DAY", "ACCEPT", "NIGHT", "REJECT", "STAND", "ACCEPT",
+            "SIT", "ACCEPT", "OVERTIME", "ACCEPT", "PHYSICAL", "ACCEPT");
+
+    /**
+     * 题库 v3 的一份答案（可改的列表）：做过电子厂 / 没有不做的 / 上一份和底线都是 5000—6000 / 住在本测试城市 /
+     * 通勤 60 分钟内 / 30 岁 / 条件见上 / 住宿舍 / 随时到岗。没选外派 → 只会匹配到本测试城市的岗位。
+     */
+    static List<Map<String, Object>> v3Answers(String city) {
+        List<Map<String, Object>> a = new ArrayList<>();
+        a.add(Map.of("seq", 1, "codes", List.of("ELECTRONICS")));
+        a.add(Map.of("seq", 2, "codes", List.of("NONE")));
+        a.add(Map.of("seq", 3, "code", "R5000_6000"));
+        a.add(Map.of("seq", 4, "code", "R5000_6000"));
+        a.add(Map.of("seq", 5, "area", Map.of("province", "验收省", "city", city, "district", "验收区")));
+        a.add(Map.of("seq", 6, "code", "WITHIN_60MIN"));
+        a.add(Map.of("seq", 9, "number", 30));
+        a.add(Map.of("seq", 10, "matrix", CONDITIONS_OK));
+        a.add(Map.of("seq", 11, "code", "DORM"));
+        a.add(Map.of("seq", 12, "code", "ANYTIME"));
+        return a;
+    }
+
+    /** 在 {@link #v3Answers} 上换掉某一行的答案。 */
+    static List<Map<String, Object>> v3Answers(String city, int seq, Map<String, Object> answer) {
+        List<Map<String, Object>> a = v3Answers(city);
+        a.replaceAll(x -> ((Integer) x.get("seq")) == seq ? answer : x);
+        return a;
+    }
+
     Map<String, Object> matchReq() {
-        return Map.of("answers", List.of(
-                Map.of("seq", 1, "code", "A"), Map.of("seq", 2, "code", "A", "region", city), Map.of("seq", 3, "code", "A"),
-                Map.of("seq", 4, "number", 30), Map.of("seq", 5, "matrix", SHIFT_OK), Map.of("seq", 6, "code", "A"),
-                Map.of("seq", 7, "code", "C")));
+        return Map.of("answers", v3Answers(city));
     }
 
     List<String> jobIds(JsonNode outcome) {

@@ -16,7 +16,7 @@
     <version>1.0.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>shitu-server</name>
-    <description>仕兔平台后端 · 模块化单体</description>
+    <description>蓝职通平台后端 · 模块化单体</description>
 
     <modules>
         <module>shitu-common</module>

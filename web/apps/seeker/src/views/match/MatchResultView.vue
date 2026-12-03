@@ -9,15 +9,19 @@ import AppBar from '@/components/AppBar.vue'
 import JobCard from '@/components/JobCard.vue'
 import { useJourney } from '@/composables/useJourney'
 import { useMatchSession } from '@/composables/useMatchSession'
-import { answerText } from '@/utils/quiz'
+import { useQuizEdit } from '@/composables/useQuizEdit'
+import { answerTexts, isVisible } from '@/utils/quiz'
 
 /**
- * S-16 匹配结果（C-304 / C-306）：固定 3 岗、只展示 ≥80%（D-39，可能少于 3 个）；报名前可无限次重新匹配。
- * S-17 匹配度不足（C-305 / D-38）：私域 → 已转本公司人才经纪人；公域 → 提示调整条件重新匹配。
+ * S-16 匹配结果（C-304 / C-306，D-65）：最多 3 个达到展示线的岗位（可能少于 3 个）；每个岗位显示三档匹配度（不显示数字）、
+ * 为什么推荐、风险提示；本次匹配用到的默认做法在列表上方统一说明。报名前可无限次重新匹配 / 修改答案。
+ * S-17 没有达到展示线的岗位（C-305 / D-38）：专属服务 → 已转本公司人才经纪人；自由求职 → 给出放宽工资 / 放宽通勤 / 重新答题三个出路，
+ * 不拿不合适的岗位凑数。
  */
 const router = useRouter()
 const { label } = useDict()
 const { match, profile, locked, appliedLock, lockText } = useMatchSession()
+const { editAnswers } = useQuizEdit()
 
 const loading = ref(!match.outcome)
 const loadError = ref('')
@@ -47,8 +51,10 @@ const scopeText = computed(() => {
   if (o.scope === 'INTERNAL_TRANSFER_ONLY') return '本公司内部能调的岗位'
   return label('MatchScope', o.scope)
 })
-// 后端只返回排序前 3 且 ≥80% 的岗位（D-39）；这里再截一次，保证最多 3 张卡
+// 后端只返回排序前 3 且达到展示线的岗位；这里再截一次，保证最多 3 张卡
 const results = computed(() => (outcome.value?.results ?? []).slice(0, 3))
+/** 本次匹配用到的默认做法（如「先按一周内可到岗推荐；重新答题可以修改到岗时间。」），列表上方统一说一次 */
+const notes = computed(() => outcome.value?.defaultNotes ?? [])
 /** 已有进行中的报名 / 已在岗：结果只读（与岗位详情页禁用「报名面试」保持一致） */
 const employed = computed(() => profile.value?.status === 'EMPLOYED')
 const viewOnly = computed(() => locked.value || employed.value)
@@ -110,16 +116,16 @@ const brokerTag = computed(() => (brokerCase.value ? BROKER_TAG[brokerCase.value
 const portrait = computed(() => {
   const qz = match.quiz
   if (!qz) return []
-  return qz.questions.map((q) => answerText(q, match.answers[q.seq])).filter((x): x is string => !!x)
+  return qz.questions.filter((q) => isVisible(q, qz.questions, match.answers)).flatMap((q) => answerTexts(q, match.answers[q.seq]))
 })
 if (!match.quiz) void match.loadQuiz().catch(() => undefined)
 
 function openJob(jobId: string) {
   void router.push(`/jobs/${jobId}`)
 }
-function rematch() {
-  match.setStep(0)
-  void router.push('/match/quiz')
+/** 重新匹配 / 修改答案：回到答题页，已答的内容都留着；field 指定直接落到哪道题（工资底线 / 通勤） */
+function rematch(field?: string) {
+  void editAnswers(field)
 }
 </script>
 
@@ -127,7 +133,7 @@ function rematch() {
   <div class="result">
     <AppBar title="匹配结果" fallback="/" :on-back="() => router.replace('/')">
       <template #right>
-        <button v-if="!viewOnly && outcome" type="button" class="bar-act" @click="rematch">重新匹配</button>
+        <button v-if="!viewOnly && outcome" type="button" class="bar-act" @click="rematch()">重新匹配</button>
       </template>
     </AppBar>
 
@@ -145,7 +151,7 @@ function rematch() {
       <van-button v-if="!viewOnly" type="primary" @click="router.replace('/match')">开始 AI 问薪</van-button>
     </div>
 
-    <!-- S-16：有 ≥80% 的岗位 -->
+    <!-- S-16：有达到展示线的岗位 -->
     <div v-else-if="outcome.matched && results.length" class="pad stack">
       <header class="hd">
         <div class="flex1">
@@ -165,26 +171,35 @@ function rematch() {
       </section>
 
       <section v-if="portrait.length" class="acard">
-        <div class="acard-hd"><h4>你的找活要求</h4><span class="t-xs">只用来帮你找活，别人看不到</span></div>
+        <div class="acard-hd">
+          <h4>你的找活要求</h4>
+          <button v-if="!viewOnly" type="button" class="link" data-testid="edit-answers" @click="rematch()">修改答案<IconChevronRight :size="16" /></button>
+          <span v-else class="t-xs">只用来帮你找活</span>
+        </div>
         <ul class="chips portrait">
           <li v-for="p in portrait" :key="p" class="chip">{{ p }}</li>
         </ul>
       </section>
 
-      <JobCard v-for="(j, i) in results" :key="j.jobId" :job="j" :top="i === 0" :view-only="viewOnly" @open="openJob" />
+      <section v-if="notes.length" class="dnotes" data-testid="default-notes">
+        <IconCircleExclamationPoint :size="18" />
+        <div class="flex1">
+          <p v-for="n in notes" :key="n">{{ n }}</p>
+        </div>
+      </section>
 
-      <p v-if="outcome.salaryByRank" class="fine">没问你想要多少工资，工资是按到手工资高低帮你排的：条件差不多的岗位，工资高的排前面。</p>
+      <JobCard v-for="(j, i) in results" :key="j.jobId" :job="j" :top="i === 0" :view-only="viewOnly" :hide-notes="notes" @open="openJob" />
 
       <div class="note">
         <b>{{ results.length < 3 ? '只给你看条件对得上的岗位。' : '只给你看 3 个，是故意的。' }}</b>这里没有岗位列表，答完 AI 问薪的题才会推荐，只推荐条件对得上的岗位。<template v-if="!viewOnly">都不满意可以重新匹配，次数不限。</template>
       </div>
-      <van-button v-if="!viewOnly" block @click="rematch">都不满意，重新匹配</van-button>
+      <van-button v-if="!viewOnly" block @click="rematch()">都不满意，重新匹配</van-button>
       <van-button v-else-if="appliedLock" block @click="router.push('/reports')">查看我的报名</van-button>
       <van-button v-else-if="employed" block @click="router.push('/work')">查看我的工作</van-button>
       <div class="page-bottom-gap"></div>
     </div>
 
-    <!-- S-17：没有 ≥80% 的岗位 -->
+    <!-- S-17：没有达到展示线的岗位（不展示凑数的推荐） -->
     <template v-else>
       <div class="pad stack">
         <section class="acard">
@@ -196,9 +211,15 @@ function rematch() {
               <div class="state-block-d">为避免推荐「货不对板」的岗位，我们不展示低匹配结果。</div>
             </template>
             <template v-else>
-              <div class="state-block-d">别急，好活还有很多。</div>
-              <div class="state-block-d">放宽地域、工种或班次要求，再试一次。</div>
+              <div class="state-block-d">{{ viewOnly ? `${lockText}。` : '可以把条件放宽一点再找一次，已经答过的不用重填。' }}</div>
             </template>
+          </div>
+        </section>
+
+        <section v-if="notes.length" class="dnotes" data-testid="default-notes">
+          <IconCircleExclamationPoint :size="18" />
+          <div class="flex1">
+            <p v-for="n in notes" :key="n">{{ n }}</p>
           </div>
         </section>
 
@@ -225,14 +246,22 @@ function rematch() {
           <div class="note">
             <b>请保持手机畅通。</b>如推荐的岗位你仍不满意，顾问会为你开放全平台岗位匹配，可以在所有劳务公司的岗位中选择。
           </div>
-          <van-button v-if="!viewOnly" block @click="rematch">调整条件重新匹配</van-button>
         </template>
-        <div v-if="isPrivateScope || !viewOnly" class="bottom-bar-gap"></div>
+        <van-button v-else-if="appliedLock" block @click="router.push('/reports')">查看我的报名</van-button>
+        <van-button v-else-if="employed" block @click="router.push('/work')">查看我的工作</van-button>
+
+        <!-- 原文用例十七的出路；产品没有岗位列表页，所以没有「看全部岗位」这一项 -->
+        <div v-if="!viewOnly" class="relax">
+          <van-button :type="isPrivateScope ? 'default' : 'primary'" size="large" block data-testid="relax-salary" @click="rematch('salary_floor')">放宽工资要求</van-button>
+          <van-button size="large" block data-testid="relax-commute" @click="rematch('commute')">放宽通勤</van-button>
+          <van-button size="large" block data-testid="redo-quiz" @click="rematch()">重新答题</van-button>
+        </div>
+        <div v-if="isPrivateScope" class="bottom-bar-gap"></div>
+        <div v-else class="page-bottom-gap"></div>
       </div>
 
-      <div v-if="isPrivateScope || !viewOnly" class="bottom-bar">
-        <van-button v-if="isPrivateScope" type="primary" size="large" block @click="router.replace('/')">返回首页等待联系</van-button>
-        <van-button v-else type="primary" size="large" block @click="rematch">调整条件重新匹配</van-button>
+      <div v-if="isPrivateScope" class="bottom-bar">
+        <van-button type="primary" size="large" block @click="router.replace('/')">返回首页等待联系</van-button>
       </div>
     </template>
   </div>
@@ -246,7 +275,6 @@ function rematch() {
 .tl-t .status-tag { margin-left: var(--space-2); vertical-align: 1px; }
 .hd p { margin-top: 2px; font-size: var(--font-size-aux); line-height: 20px; color: var(--text-3); }
 .portrait { margin-top: 0; }
-.fine { font-size: var(--font-size-aux); line-height: 20px; color: var(--text-3); }
 .none { padding: var(--space-4) 0; }
 .none > svg { color: var(--warning-text); }
 .b-t { font-size: var(--font-size-body); font-weight: var(--font-weight-medium); line-height: 22px; color: var(--text-1); }

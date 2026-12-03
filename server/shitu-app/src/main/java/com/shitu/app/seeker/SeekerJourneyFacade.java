@@ -36,9 +36,20 @@ import java.util.Map;
 @Service
 public class SeekerJourneyFacade {
 
-    /** 岗位详情（不含平台权重 R-14）。 */
+    /**
+     * 岗位详情（不含平台权重 R-14）。D-65：结构化标签只展示事实（编码，中文名取字典），不带任何金额承诺。
+     *
+     * @param jobType         主工种（JobType）
+     * @param jobTags         工种标签（JobType 数组）
+     * @param salaryMin       月综合到手工资区间（岗位自己填的事实）
+     * @param salaryStructure 薪资结构（SalaryPart 数组；只说明由哪几部分组成，不含金额）
+     * @param facts           班次 / 站坐 / 体力 / 加班 / 住宿 / 餐饮 / 发薪方式 / 新手友好 / 培训
+     * @param latestArrival   最晚到岗要求（LatestArrival）
+     */
     public record JobDetail(String jobId, String title, String companyName, String projectName, String city,
-                            String address, String jobType, String shiftType, BigDecimal salaryMin, BigDecimal salaryMax,
+                            String address, String jobType, List<String> jobTags, String shiftType,
+                            BigDecimal salaryMin, BigDecimal salaryMax, List<String> salaryStructure,
+                            MatchService.JobFacts facts, String latestArrival,
                             boolean dormProvided, Integer dormRoomSize, Boolean dormAircon, Boolean dormPrivateBath,
                             boolean mealProvided, int minWorkYears, int ageMin, int ageMax, String duties,
                             String benefits, List<String> requiredDocuments, String notes, String interviewAddress,
@@ -119,7 +130,9 @@ public class SeekerJourneyFacade {
         String reason = cannotApplyReason(user(userId), j);
         return new JobDetail(j.getJobId(), j.getTitle(), company, p == null ? null : p.getName(),
                 p == null ? null : p.getCity(), p == null ? null : p.getAddress(), j.getJobType().name(),
-                j.getShiftType().name(), j.getSalaryMin(), j.getSalaryMax(), Boolean.TRUE.equals(j.getDormProvided()),
+                j.tags().stream().map(Enum::name).toList(), j.getShiftType().name(), j.getSalaryMin(), j.getSalaryMax(),
+                j.getSalaryStructure() == null ? List.of() : j.getSalaryStructure(), MatchService.JobFacts.of(j),
+                j.getLatestArrival() == null ? null : j.getLatestArrival().name(), Boolean.TRUE.equals(j.getDormProvided()),
                 j.getDormRoomSize(), j.getDormAircon(), j.getDormPrivateBath(), Boolean.TRUE.equals(j.getMealProvided()),
                 j.getMinWorkYears(), j.getAgeMin(), j.getAgeMax(), j.getDuties(), j.getBenefits(), j.getRequiredDocuments(),
                 j.getNotes(), j.getInterviewAddress(), j.getInterviewTimeDesc(), j.getQuotaRemaining(),

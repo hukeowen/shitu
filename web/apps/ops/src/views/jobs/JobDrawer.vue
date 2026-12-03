@@ -52,6 +52,10 @@ watch(
 )
 
 const j = computed(() => detail.value?.job)
+/** 字典中文名；没填显示「未填」（只会出现在标签改版前的旧岗位上） */
+const tag = (type: string, v?: string | null) => (v ? label(type, v) : '未填')
+/** 结构化标签没补齐（后端判定不齐，或薪资构成还是空的） */
+const tagsPending = computed(() => !!j.value && (j.value.tagsComplete === false || !j.value.salaryStructure?.length))
 const actions = computed(() => new Set((j.value?.allowedActions ?? []) as JobOpsAction[]))
 const hasEffective = computed(() => detail.value?.contracts.some((c) => c.effective) ?? false)
 
@@ -174,7 +178,7 @@ async function forceOffline() {
             <div><dt>关联甲方</dt><dd>{{ j.clientName ?? j.clientId }}</dd></div>
             <div><dt>所属项目</dt><dd>{{ j.projectName ?? j.projectId }}</dd></div>
             <div><dt>城市</dt><dd>{{ j.city ?? '—' }}</dd></div>
-            <div><dt>工种</dt><dd>{{ label('JobType', j.jobType) }}</dd></div>
+            <div><dt>工种</dt><dd>{{ (j.jobTags?.length ? j.jobTags : [j.jobType]).map((t) => label('JobType', t)).join('、') }}</dd></div>
             <div><dt>工厂岗位</dt><dd>{{ yesNo(j.factoryJob) }}</dd></div>
             <div><dt>提交审核</dt><dd>{{ fmtDateTime(j.submittedAt) }}</dd></div>
             <div><dt>上架时间</dt><dd>{{ fmtDateTime(j.postedAt) }}</dd></div>
@@ -184,22 +188,35 @@ async function forceOffline() {
         </section>
 
         <section class="blk">
-          <h4 class="blk-t">薪资 · 班次 · 食宿</h4>
+          <h4 class="blk-t">薪资 · 工作条件 · 食宿<span v-if="tagsPending" class="status-tag status-tag--warning tag-pend">标签待补全</span></h4>
+          <div v-if="tagsPending" class="notice-bar notice-bar--warn tag-tip">
+            <IconTriangleExclamationPoint :size="16" class="notice-bar-i" />
+            <span>这个岗位的结构化标签还没补齐（下面标「未填」的项），不齐的岗位不进推荐池。</span>
+          </div>
           <dl class="desc-list">
-            <div><dt>综合薪资</dt><dd>{{ fmtSalary(j.salaryMin, j.salaryMax) }} 元/月</dd></div>
-            <div><dt>班次</dt><dd>{{ label('ShiftType', j.shiftType) }}</dd></div>
-            <div><dt>包住</dt><dd>{{ yesNo(j.dormProvided) }}</dd></div>
-            <div><dt>包吃</dt><dd>{{ yesNo(j.mealProvided) }}</dd></div>
+            <div><dt>月综合到手</dt><dd>{{ fmtSalary(j.salaryMin, j.salaryMax) }} 元/月</dd></div>
+            <div><dt>发薪方式</dt><dd>{{ tag('PayFrequency', j.payFrequency) }}</dd></div>
+            <div class="full"><dt>薪资构成</dt><dd>{{ j.salaryStructure?.length ? j.salaryStructure.map((s) => label('SalaryPart', s)).join('、') : '未填' }}</dd></div>
+            <div><dt>班次</dt><dd>{{ tag('ShiftType', j.shiftType) }}</dd></div>
+            <div><dt>站坐类型</dt><dd>{{ tag('StandType', j.standType) }}</dd></div>
+            <div><dt>体力强度</dt><dd>{{ tag('PhysicalLevel', j.physicalLevel) }}</dd></div>
+            <div><dt>加班要求</dt><dd>{{ tag('OvertimeReq', j.overtimeReq) }}</dd></div>
+            <div><dt>住宿条件</dt><dd>{{ tag('DormType', j.dormType) }}</dd></div>
+            <div><dt>餐饮条件</dt><dd>{{ tag('MealType', j.mealType) }}</dd></div>
             <template v-if="j.dormProvided">
               <div><dt>宿舍人数</dt><dd>{{ j.dormRoomSize != null ? `${j.dormRoomSize} 人间` : '—' }}</dd></div>
               <div><dt>空调 / 独卫</dt><dd>{{ yesNo(j.dormAircon) }} / {{ yesNo(j.dormPrivateBath) }}</dd></div>
             </template>
           </dl>
+          <p class="t-xs tag-note">审核时留意：薪资应是月综合到手（不是底薪）；住宿、餐饮和福利待遇只描述事实，出现补贴金额、夫妻房保证之类的承诺应驳回。</p>
         </section>
 
         <section class="blk">
-          <h4 class="blk-t">要求</h4>
+          <h4 class="blk-t">到岗与要求</h4>
           <dl class="desc-list">
+            <div><dt>最晚到岗要求</dt><dd>{{ tag('LatestArrival', j.latestArrival) }}</dd></div>
+            <div><dt>新手友好</dt><dd>{{ j.newbieFriendly == null ? '未填' : yesNo(j.newbieFriendly) }}</dd></div>
+            <div><dt>提供培训</dt><dd>{{ j.trainingProvided == null ? '未填' : yesNo(j.trainingProvided) }}</dd></div>
             <div><dt>年龄</dt><dd>{{ j.ageMin }}–{{ j.ageMax }} 岁</dd></div>
             <div><dt>工作经验</dt><dd>{{ j.minWorkYears > 0 ? `${j.minWorkYears} 年以上` : '不限' }}</dd></div>
             <div class="full"><dt>所需证件</dt><dd>{{ j.requiredDocuments?.length ? j.requiredDocuments.join('、') : '—' }}</dd></div>
@@ -251,6 +268,9 @@ async function forceOffline() {
 </template>
 
 <style scoped>
+.tag-pend { margin-left: var(--space-2); }
+.tag-tip { margin-bottom: var(--space-3); }
+.tag-note { margin: var(--space-2) 0 0; }
 .body { min-height: 200px; }
 .top-tip { margin-bottom: var(--space-3); }
 .weight { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-6); border-radius: var(--radius-control); background: var(--bg-fill); }

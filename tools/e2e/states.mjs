@@ -37,7 +37,7 @@ const reply = (body) => ({ code: '0', message: 'ok', data: body })
 // 岗位详情的真实数据：在它上面改一个字段，截「不能报名」这类靠接口字段决定的状态
 const jobReal = (await get(JOB_API, await seekerSession(data.personas.matched.phone))).data
 // 假的匹配结果：4 张卡，第 2 张匹配度不到 80。页面应当只出 3 张、第 2 张不显示匹配度
-const fakeCard = (rank, title, matchScore) => ({ rank, jobId: 'J-SHOT-' + rank, title, companyName: '仕兔演示劳务', city: '苏州', address: '昆山市锦溪镇长云路 1 号',
+const fakeCard = (rank, title, matchScore) => ({ rank, jobId: 'J-SHOT-' + rank, title, companyName: '蓝职通演示劳务', city: '苏州', address: '昆山市锦溪镇长云路 1 号',
   matchScore, salaryMin: 5000 + rank * 100, salaryMax: 6000 + rank * 100, shiftType: 'DAY', dormProvided: true, dormRoomSize: 4, dormAircon: true, mealProvided: true, quotaRemaining: 10, reason: '' })
 const fakeOutcome = reply({ sessionId: 'MS-SHOT', scope: 'OWN_COMPANY', matched: true, engineVersion: 1, quizVersion: 1,
   results: [fakeCard(1, '第一张卡', 91), fakeCard(2, '不到线的卡', 76), fakeCard(3, '第三张卡', 80), fakeCard(4, '第四张卡', 88)] })
@@ -116,29 +116,29 @@ const APPS_API = '/seeker/applications'
 const DECIDE_API = '/decision'
 const fakeNotice = { interviewAt: atHour(1), address: '昆山市锦溪镇长云路 1 号东门招聘中心', routeTips: '地铁 11 号线花桥站 2 号口出，换乘 C2 路到长云路站，下车往东走 200 米',
   documents: ['身份证原件', '一寸照片 2 张', '本人银行卡'], contactName: '王磊', contactPhone: '13800000003', pushedAt: atHour(-1) }
-const fakeApp = (n, status, extra = {}) => ({ applicationId: 'BM-SHOT-' + n, jobId: 'J-SHOT-' + n, jobTitle: '成品仓储分拣员 ' + n, companyName: '仕兔演示劳务', projectName: '立讯精密昆山二期',
+const fakeApp = (n, status, extra = {}) => ({ applicationId: 'BM-SHOT-' + n, jobId: 'J-SHOT-' + n, jobTitle: '成品仓储分拣员 ' + n, companyName: '蓝职通演示劳务', projectName: '立讯精密昆山二期',
   city: '苏州', address: '昆山市锦溪镇长云路 1 号东门招聘中心', status, createdAt: `2026-11-0${n}T10:00:00`, ...extra })
 // 七种报名状态各一张：真实数据里每个人最多一两张，看不全标签色调，也看不到「待签约入职」这个叫法
 const fakeApps = reply([fakeApp(1, 'PENDING_INTERVIEW', { notice: fakeNotice }), fakeApp(2, 'PENDING_CONFIRM'), fakeApp(3, 'EMPLOYED'),
   fakeApp(4, 'CANCELLED', { endedAt: '2026-11-05T10:00:00', endReason: 'CANCEL_APPLICATION' }), fakeApp(5, 'INTERVIEW_FAILED', { endedAt: '2026-11-06T10:00:00' }),
   fakeApp(6, 'NO_SHOW', { endedAt: '2026-11-07T10:00:00' }), fakeApp(7, 'TIMEOUT', { endedAt: '2026-11-08T10:00:00' })])
-const fakeRec = (id, decision, note) => ({ id, jobId: 'J-SHOT-' + id, jobTitle: '推荐岗位 ' + id, companyName: '仕兔演示劳务', note, decision, createdAt: '2026-11-12T09:00:00' })
+const fakeRec = (id, decision, note) => ({ id, jobId: 'J-SHOT-' + id, jobTitle: '推荐岗位 ' + id, companyName: '蓝职通演示劳务', note, decision, createdAt: '2026-11-12T09:00:00' })
 const fakeRecs = reply([fakeRec(1, 'PENDING', '离你住的地方近，包吃住，长白班'), fakeRec(2, 'PENDING', ''), fakeRec(3, 'ACCEPTED', '这个岗位下周一就能进厂'), fakeRec(4, 'DECLINED', '')])
 // 台账：报名记录带各种结束原因（含后端字典里叫「确权超时」「人工释放」的两种），面试记录带通过 / 未通过 / 待面试
 const fakeLedger = reply({
   applications: [
-    { applicationId: 'BM-SHOT-1', jobTitle: '成品仓储分拣员', companyName: '仕兔演示劳务', status: 'PENDING_INTERVIEW', createdAt: '2026-11-12T10:00:00', interviewAt: '2026-12-30T09:30:00', interviewAddress: '昆山市锦溪镇长云路 1 号东门招聘中心' },
-    { applicationId: 'BM-SHOT-2', jobTitle: '电子组装普工', companyName: '仕兔演示劳务', status: 'EMPLOYED', createdAt: '2026-10-01T10:00:00', interviewAt: '2026-10-02T09:30:00', arrivedAt: '2026-10-02T09:10:00', interviewResult: 'PASS' },
-    { applicationId: 'BM-SHOT-3', jobTitle: '质检员', companyName: '仕兔演示劳务', status: 'TIMEOUT', createdAt: '2026-09-01T10:00:00', interviewAt: '2026-09-02T09:30:00', arrivedAt: '2026-09-02T09:20:00', interviewResult: 'FAIL', endedAt: '2026-09-03T10:00:00', endReason: 'CONFIRM_TIMEOUT' },
-    { applicationId: 'BM-SHOT-4', jobTitle: '叉车司机', companyName: '仕兔演示劳务', status: 'CANCELLED', createdAt: '2026-08-01T10:00:00', endedAt: '2026-08-02T10:00:00', endReason: 'RELEASE_MANUAL' },
-    { applicationId: 'BM-SHOT-5', jobTitle: '包装工', companyName: '仕兔演示劳务', status: 'CANCELLED', createdAt: '2026-07-01T10:00:00', endedAt: '2026-07-02T10:00:00', endReason: 'BROKER_SLA_TIMEOUT' },
+    { applicationId: 'BM-SHOT-1', jobTitle: '成品仓储分拣员', companyName: '蓝职通演示劳务', status: 'PENDING_INTERVIEW', createdAt: '2026-11-12T10:00:00', interviewAt: '2026-12-30T09:30:00', interviewAddress: '昆山市锦溪镇长云路 1 号东门招聘中心' },
+    { applicationId: 'BM-SHOT-2', jobTitle: '电子组装普工', companyName: '蓝职通演示劳务', status: 'EMPLOYED', createdAt: '2026-10-01T10:00:00', interviewAt: '2026-10-02T09:30:00', arrivedAt: '2026-10-02T09:10:00', interviewResult: 'PASS' },
+    { applicationId: 'BM-SHOT-3', jobTitle: '质检员', companyName: '蓝职通演示劳务', status: 'TIMEOUT', createdAt: '2026-09-01T10:00:00', interviewAt: '2026-09-02T09:30:00', arrivedAt: '2026-09-02T09:20:00', interviewResult: 'FAIL', endedAt: '2026-09-03T10:00:00', endReason: 'CONFIRM_TIMEOUT' },
+    { applicationId: 'BM-SHOT-4', jobTitle: '叉车司机', companyName: '蓝职通演示劳务', status: 'CANCELLED', createdAt: '2026-08-01T10:00:00', endedAt: '2026-08-02T10:00:00', endReason: 'RELEASE_MANUAL' },
+    { applicationId: 'BM-SHOT-5', jobTitle: '包装工', companyName: '蓝职通演示劳务', status: 'CANCELLED', createdAt: '2026-07-01T10:00:00', endedAt: '2026-07-02T10:00:00', endReason: 'BROKER_SLA_TIMEOUT' },
   ],
   employments: [
-    { employmentId: 'E-SHOT-1', companyName: '仕兔演示劳务', projectName: '立讯精密昆山二期', jobTitle: '电子组装普工', startDate: '2026-10-03', days: 41 },
-    { employmentId: 'E-SHOT-2', companyName: '仕兔演示劳务', projectName: '纬创昆山一期', jobTitle: '包装工', startDate: '2026-03-01', endDate: '2026-06-30', endReason: 'RESIGNED', days: 122 },
+    { employmentId: 'E-SHOT-1', companyName: '蓝职通演示劳务', projectName: '立讯精密昆山二期', jobTitle: '电子组装普工', startDate: '2026-10-03', days: 41 },
+    { employmentId: 'E-SHOT-2', companyName: '蓝职通演示劳务', projectName: '纬创昆山一期', jobTitle: '包装工', startDate: '2026-03-01', endDate: '2026-06-30', endReason: 'RESIGNED', days: 122 },
   ],
   payslips: [] })
-const pastWork = reply({ employmentId: 'E-SHOT-2', companyName: '仕兔演示劳务', projectName: '纬创昆山一期', city: '苏州', address: '昆山市综保区第一大道 168 号', jobTitle: '包装工',
+const pastWork = reply({ employmentId: 'E-SHOT-2', companyName: '蓝职通演示劳务', projectName: '纬创昆山一期', city: '苏州', address: '昆山市综保区第一大道 168 号', jobTitle: '包装工',
   startDate: '2026-03-01', endDate: '2026-06-30', dutyDays: 110, employeeNo: 'KS-0077' })
 // 读一个设计变量算出来的颜色，和元素的实际颜色比
 const tokenColor = (name) => `(() => { const p = document.body.appendChild(document.createElement('i')); p.style.color = 'var(${name})'; const c = getComputedStyle(p).color; p.remove(); return c })()`
@@ -248,7 +248,7 @@ const fakeAppeal = (id, reviewType, status, extra = {}) => ({ id, reviewType, st
 const fakeAppeals = reply([fakeAppeal(3, 'ID_OCCUPIED_APPEAL', 'PENDING'),
   fakeAppeal(2, 'BLACKLIST_APPEAL', 'REJECTED', { reviewerRemark: '经核查，失信标记与入职记录一致，维持原处理。', reviewedAt: '2026-11-06T15:00:00' }),
   fakeAppeal(1, 'ID_OCCUPIED_APPEAL', 'APPROVED', { reviewerRemark: '已核实为本人，旧账号已解绑。', reviewedAt: '2026-11-03T15:00:00' })])
-const fakeContract = (n, status, extra = {}) => ({ contractId: 'LC-SHOT-' + n, contractNo: 'LC2026111200' + n, title: '劳动合同（劳务派遣）', companyName: '仕兔演示劳务',
+const fakeContract = (n, status, extra = {}) => ({ contractId: 'LC-SHOT-' + n, contractNo: 'LC2026111200' + n, title: '劳动合同（劳务派遣）', companyName: '蓝职通演示劳务',
   jobTitle: '成品仓储分拣员', projectName: '立讯精密昆山二期', termStart: '2025-11-12', termEnd: '2026-11-11', status, createdAt: '2025-11-12T09:00:00', signedAt: '2025-11-12T10:30:00', ...extra })
 const pendingContract = { ...fakeContract(1, 'PENDING_SIGN', { termStart: '2026-11-12', termEnd: '2027-11-11', createdAt: '2026-11-12T09:00:00' }), signedAt: undefined }
 // 五种合同状态各一张；待签署只会有一份，所以整页只有一个主色按钮
@@ -289,7 +289,7 @@ const partlyRepaid = fakeDetail(fakeAdvs[2], [approve('SITE', '2026-10-08T11:00:
   [{ changeType: 'PAYOUT', amount: 500, balanceAfter: 500, advanceId: 'YZ-SHOT-3', createdAt: '2026-10-08T15:00:00' },
     { changeType: 'DEDUCT', amount: 200, balanceAfter: 300, advanceId: 'YZ-SHOT-3', payslipId: 'GZ-SHOT-1', createdAt: '2026-11-10T09:00:00' }])
 const rejectedAdv = fakeDetail(fakeAdvs[4], [{ step: 'SITE', decision: 'REJECT', opinion: '本周有 2 天旷工，考勤核实后再申请', at: '2026-09-01T16:00:00' }])
-const fakeSlip = (n, payMonth, extra = {}) => ({ payslipId: 'GZ-SHOT-' + n, payMonth, companyName: '仕兔演示劳务', grossPay: 6200, socialInsurance: 420, incomeTax: 36.5, otherDeduct: 80, advanceDeduct: 0, netPay: 5663.5, ...extra })
+const fakeSlip = (n, payMonth, extra = {}) => ({ payslipId: 'GZ-SHOT-' + n, payMonth, companyName: '蓝职通演示劳务', grossPay: 6200, socialInsurance: 420, incomeTax: 36.5, otherDeduct: 80, advanceDeduct: 0, netPay: 5663.5, ...extra })
 const fakeSlips = [fakeSlip(1, '2026-10', { advanceDeduct: 500, netPay: 5163.5 }), fakeSlip(2, '2026-09'), fakeSlip(3, '2026-08', { grossPay: 4200, otherDeduct: 0, netPay: 3743.5 })]
 const fakePayAppeal = (id, itemCode, status, extra = {}) => ({ id, payslipId: 'GZ-SHOT-1', itemCode, content: '本月出勤 26 天，应发应为 6200 元，工资条少算了 3 天加班。', status, createdAt: `2026-11-0${id}T10:00:00`, ...extra })
 const fakePayAppeals = reply([fakePayAppeal(2, 'OTHER_DEDUCT', 'REJECTED', { reply: '其他扣款为工衣押金，离职时退还。', handledAt: '2026-11-03T10:00:00' }),
@@ -561,7 +561,7 @@ const dialogBtn = (text) => `[...document.querySelectorAll('.van-dialog button')
 const dialogTwice = (text) => `(async () => { ${dialogBtn(text)}; await ${wait(300)}
   const again = document.querySelector('.van-dialog .van-button--loading') ?? [...document.querySelectorAll('.van-dialog button')].find((b) => b.innerText.includes(${JSON.stringify(text)})); again?.click() })()`
 const staffMe = (status, extra = {}) => ({ url: TME_API, action: 'respond', body: reply({ memberId: 'M-SHOT', name: '王磊', phoneMasked: '138****0003', roles: ['SITE'], permissions: ['SITE_WORKBENCH'], operational: false,
-  company: { companyId: 'C10001', name: '昆山仕兔演示劳务派遣有限公司', shortName: '仕兔演示劳务', status, ...extra } }) })
+  company: { companyId: 'C10001', name: '昆山蓝职通演示劳务派遣有限公司', shortName: '蓝职通演示劳务', status, ...extra } }) })
 
 // 驻场的两个全屏弹层（知悉推送 .ack、确权签约 .cf）和原因弹窗（.reason-dlg）都挂在 body 上，检查不限定在 #app 里
 const ACK_BTN = '确认知悉并推送', CF_BTN = '确认入职并发起电子签约'
@@ -619,7 +619,7 @@ const qrPure = (sel) => `(async () => { const img = document.querySelector(${JSO
   return dark > d.length / 4 * 0.2 ? '' : '二维码里黑色码点太少' })()`
 // 海报：在页面里调 composePoster 合成，挂到 window.__poster，再盖一层全屏图片截下来
 const composeShot = `(async () => { const m = await import('/src/utils/poster.ts'); const qr = document.querySelector('#app img.qr').src
-  window.__poster = await m.composePoster({ qrDataUrl: qr, name: '王磊', company: '仕兔演示劳务' })
+  window.__poster = await m.composePoster({ qrDataUrl: qr, name: '王磊', company: '蓝职通演示劳务' })
   const o = document.body.appendChild(document.createElement('img')); o.id = 'poster-shot'; o.src = window.__poster
   o.style.cssText = 'position:fixed;inset:0;z-index:9999;width:100%;height:100%;object-fit:contain;background:var(--bg-page)'; await o.decode() })()`
 // 海报的二维码区域：码点纯黑白；外圈 48px（加上码自带的 1 模块白边，至少 4 个模块）全白，没有品牌元素压住；
@@ -1340,7 +1340,7 @@ const qrRowsPure = `(async () => { const imgs = [...document.querySelectorAll('#
   return '' })()`
 // 下载的二维码图片：在页面里调 utils/qr.ts 合成（不触发下载）；码区纯黑白、码点和链接一致，外圈静区全白且（连同码自带的 1 模块白边）不少于 4 个模块
 const qrPng = `(async () => { const m = await import('/src/utils/qr.ts'), QR = (await import('/node_modules/.vite/deps/qrcode.js')).default
-  const url = document.querySelector('#app .mine .url').innerText.trim(), src = await m.qrPosterDataUrl({ url, title: '郭伟的专属码', subtitle: '仕兔演示劳务' })
+  const url = document.querySelector('#app .mine .url').innerText.trim(), src = await m.qrPosterDataUrl({ url, title: '郭伟的专属码', subtitle: '蓝职通演示劳务' })
   const img = new Image(); img.src = src; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0)
   const { size: S, pad: P } = m.QR_POSTER, q = x.getImageData(P, P, S, S).data; let grey = 0
   for (let i = 0; i < q.length; i += 4) if (q[i] !== q[i + 1] || q[i] !== q[i + 2] || (q[i] !== 0 && q[i] !== 255)) grey++
@@ -1632,7 +1632,7 @@ const QUIZ_REFUSE = refuse('QUIZ_4002', '题库必须包含「地域锁定 locke
 const C_LIST = '/ops/companies?', C_ONE = '/ops/companies/', J_LIST = '/ops/jobs?', J_ONE = '/ops/jobs/', K_LIST = '/ops/client-contracts?', STOCK_API = '/ops/stock-bases', WEIGHT_API = '/ops/job-weights'
 // 合同备案：演示库里没有待备案的合同，用真实那份合同的形状造两份待备案（一份已过期）和一份已驳回
 const kReal = opsTok ? (await get(K_LIST + 'page=1&pageSize=20', opsTok)).data.records : []
-const kBase = kReal[0] ?? { contractId: 'HT-SHOT', companyId: 'C10001', companyName: '昆山仕兔演示劳务派遣有限公司', clientId: 'K1001', clientName: '立讯精密工业（昆山）有限公司', fileKey: 'contract/demo.pdf', validFrom: '2026-11-11', validTo: '2027-11-12', effective: true }
+const kBase = kReal[0] ?? { contractId: 'HT-SHOT', companyId: 'C10001', companyName: '昆山蓝职通演示劳务派遣有限公司', clientId: 'K1001', clientName: '立讯精密工业（昆山）有限公司', fileKey: 'contract/demo.pdf', validFrom: '2026-11-11', validTo: '2027-11-12', effective: true }
 // 页面默认停在「待审核」页签：假数据只放待备案的（和后端按状态筛的结果一致）
 const kFake = reply({ page: 1, pageSize: 20, total: 2, records: [
   { ...kBase, contractId: 'HT-SHOT-3', auditStatus: 'PENDING', auditRemark: null, auditedAt: null, effective: false, createdAt: '2026-11-14T09:20:00' },
@@ -1640,7 +1640,7 @@ const kFake = reply({ page: 1, pageSize: 20, total: 2, records: [
 const kRules = (...more) => or(...more, { url: K_LIST, method: 'GET', action: 'respond', body: kFake })
 // 降权与限流：演示库的岗位都没降权，造一组权重高低不一、带处罚和僵尸岗位的数据（形状同 OpsGovernanceController.jobWeights）
 const wReal = opsTok ? (await get(WEIGHT_API, opsTok)).data : []
-const wBase = wReal[0] ?? { jobId: 'J-SHOT', title: '岗位', companyId: 'C10001', companyName: '昆山仕兔演示劳务派遣有限公司', postedDays: 2, quotaRemaining: 10, complaintVerified: 0, creditScore: 98, penaltyLevel: 0, feeRightsRevoked: false, zombie: false }
+const wBase = wReal[0] ?? { jobId: 'J-SHOT', title: '岗位', companyId: 'C10001', companyName: '昆山蓝职通演示劳务派遣有限公司', postedDays: 2, quotaRemaining: 10, complaintVerified: 0, creditScore: 98, penaltyLevel: 0, feeRightsRevoked: false, zombie: false }
 const wFake = reply([
   { ...wBase, jobId: 'J-SHOT-1', title: '注塑普工（两班倒）', matchWeight: 0.18, postedDays: 74, quotaRemaining: 0, complaintVerified: 3, creditScore: 71, penaltyLevel: 2, zombie: true },
   { ...wBase, jobId: 'J-SHOT-2', title: '仓库理货员', matchWeight: 0.26, postedDays: 61, quotaRemaining: 2, complaintVerified: 1, creditScore: 40, penaltyLevel: 3, feeRightsRevoked: true, zombie: true },
@@ -1764,7 +1764,7 @@ const kycFake = reply([
     blacklist: [{ id: 41, reasonCode: 'FRAUD', detail: '冒用他人身份证报名', createdAt: '2026-11-02T09:00:00' }] },
   { id: 902, userId: 'U2026111300032', reviewType: 'FRAUD_SUSPECT', status: 'PENDING', remark: '24 小时内同一身份证在 3 个手机号上提交实名', createdAt: '2026-11-13T11:05:00', userStatus: 'PUBLIC_SEEKING', phoneMasked: '136****7781',
     accounts: [{ userId: 'U2026111300032', phoneMasked: '136****7781', holder: true, sourceCompanyName: null, channelCode: null, registeredAt: '2026-11-13T08:00:00', attempts: 1, lastAt: '2026-11-13T08:02:00' },
-      { userId: 'U2026111300033', phoneMasked: '135****1902', holder: false, sourceCompanyName: '昆山仕兔演示劳务派遣有限公司', channelCode: 'QR10001A', registeredAt: '2026-11-13T09:10:00', attempts: 2, lastAt: '2026-11-13T09:15:00' }] },
+      { userId: 'U2026111300033', phoneMasked: '135****1902', holder: false, sourceCompanyName: '昆山蓝职通演示劳务派遣有限公司', channelCode: 'QR10001A', registeredAt: '2026-11-13T09:10:00', attempts: 2, lastAt: '2026-11-13T09:15:00' }] },
   ...kycReal])
 const blFake = reply([
   { id: 41, userId: 'U2026111300031', phoneMasked: '137****2210', reasonCode: 'FRAUD', detail: '冒用他人身份证报名，经核实属实', status: 'ACTIVE', createdAt: '2026-11-02T09:00:00', createdBy: 'A1001' },
@@ -3572,7 +3572,7 @@ for (const s of STATES) {
   if (s.app !== 'seeker' || !['registered', 'matched', 'acknowledged', 'confirmed'].includes(s.persona)) continue
   const status = { registered: 'PRIVATE_PENDING', matched: 'PRIVATE_PENDING', acknowledged: 'PENDING_INTERVIEW', confirmed: 'PENDING_CONFIRM' }[s.persona]
   const profile = { userId: data.personas[s.persona].userId, phoneMasked: '139****0028', status, domainTag: status === 'PRIVATE_PENDING' ? 'PRIVATE' : 'TEMP_PRIVATE', matchScope: status === 'PRIVATE_PENDING' ? 'OWN_COMPANY' : 'LOCKED',
-    canStartMatching: status === 'PRIVATE_PENDING', boundCompanyName: '仕兔演示劳务', sourceIsPlatform: false, kycStatus: 'VERIFIED',
+    canStartMatching: status === 'PRIVATE_PENDING', boundCompanyName: '蓝职通演示劳务', sourceIsPlatform: false, kycStatus: 'VERIFIED',
     registeredAt: atHour(-6), responseDeadline: atHour(status === 'PENDING_INTERVIEW' ? 25 : 18) }
   const applications = ['PENDING_INTERVIEW', 'PENDING_CONFIRM'].includes(status)
     ? [fakeApp(1, status, { applicationId: data.ids.seekerApplicationId, createdAt: atHour(-6), ...(status === 'PENDING_INTERVIEW' ? { notice: fixtureNotice } : {}) })] : []

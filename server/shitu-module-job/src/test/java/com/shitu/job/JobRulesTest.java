@@ -1,8 +1,16 @@
 package com.shitu.job;
 
+import com.shitu.common.enums.DormType;
 import com.shitu.common.enums.JobStatus;
 import com.shitu.common.enums.JobType;
+import com.shitu.common.enums.LatestArrival;
+import com.shitu.common.enums.MealType;
+import com.shitu.common.enums.OvertimeReq;
+import com.shitu.common.enums.PayFrequency;
+import com.shitu.common.enums.PhysicalLevel;
+import com.shitu.common.enums.SalaryPart;
 import com.shitu.common.enums.ShiftType;
+import com.shitu.common.enums.StandType;
 import com.shitu.common.exception.BizException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -17,62 +25,125 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class JobRulesTest {
 
-    static JobService.JobCommand valid() {
-        return new JobService.JobCommand("P1", "SMT 操作工", JobType.ELECTRONICS, true,
-                new BigDecimal("5500"), new BigDecimal("6800"), ShiftType.LONG_DAY, true, 6, true, false, true,
-                0, 18, 45, "贴片机上下料", null, List.of("身份证"), null, "昆山东门", "工作日 09:00", 30);
+    /** 可变的岗位表单，改一两个字段再 {@link #cmd()}。 */
+    static class Form {
+        String projectId = "P1";
+        String title = "SMT 操作工";
+        List<JobType> jobTags = List.of(JobType.ELECTRONICS);
+        BigDecimal salaryMin = new BigDecimal("5500");
+        BigDecimal salaryMax = new BigDecimal("6800");
+        PayFrequency payFrequency = PayFrequency.MONTHLY;
+        List<SalaryPart> salaryStructure = List.of(SalaryPart.BASE, SalaryPart.OVERTIME);
+        ShiftType shiftType = ShiftType.LONG_DAY;
+        StandType standType = StandType.MIXED;
+        PhysicalLevel physicalLevel = PhysicalLevel.MEDIUM;
+        OvertimeReq overtimeReq = OvertimeReq.DAILY_2H;
+        DormType dormType = DormType.PROVIDED_FREE;
+        MealType mealType = MealType.FREE_MEAL;
+        Integer ageMin = 18;
+        Integer ageMax = 45;
+        LatestArrival latestArrival = LatestArrival.WITHIN_WEEK;
+        Boolean newbieFriendly = true;
+        Boolean trainingProvided = true;
+        String duties = "贴片机上下料";
+        String interviewAddress = "昆山东门";
+        Integer quotaTotal = 30;
+
+        JobService.JobCommand cmd() {
+            return new JobService.JobCommand(projectId, title, jobTags, true, salaryMin, salaryMax, payFrequency, salaryStructure,
+                    shiftType, standType, physicalLevel, overtimeReq, dormType, 6, true, false, mealType, 0, ageMin, ageMax,
+                    latestArrival, newbieFriendly, trainingProvided, duties, null, List.of("身份证"), null, interviewAddress,
+                    "工作日 09:00", quotaTotal);
+        }
     }
 
-    static JobService.JobCommand with(java.util.function.UnaryOperator<Object[]> f) {
-        JobService.JobCommand v = valid();
-        Object[] a = {v.projectId(), v.title(), v.jobType(), v.factoryJob(), v.salaryMin(), v.salaryMax(), v.shiftType(),
-                v.dormProvided(), v.dormRoomSize(), v.dormAircon(), v.dormPrivateBath(), v.mealProvided(), v.minWorkYears(),
-                v.ageMin(), v.ageMax(), v.duties(), v.benefits(), v.requiredDocuments(), v.notes(), v.interviewAddress(),
-                v.interviewTimeDesc(), v.quotaTotal()};
-        a = f.apply(a);
-        @SuppressWarnings("unchecked")
-        List<String> docs = (List<String>) a[17];
-        return new JobService.JobCommand((String) a[0], (String) a[1], (JobType) a[2], (Boolean) a[3], (BigDecimal) a[4],
-                (BigDecimal) a[5], (ShiftType) a[6], (Boolean) a[7], (Integer) a[8], (Boolean) a[9], (Boolean) a[10],
-                (Boolean) a[11], (Integer) a[12], (Integer) a[13], (Integer) a[14], (String) a[15], (String) a[16],
-                docs, (String) a[18], (String) a[19], (String) a[20], (Integer) a[21]);
+    static JobService.JobCommand with(java.util.function.Consumer<Form> f) {
+        Form form = new Form();
+        f.accept(form);
+        return form.cmd();
     }
 
     @Test
     void 合法岗位通过校验() {
-        assertThatCode(() -> JobService.validate(valid())).doesNotThrowAnyException();
+        assertThatCode(() -> JobService.validate(new Form().cmd())).doesNotThrowAnyException();
+        assertThat(JobService.missingTags(new Form().cmd())).isEmpty();
     }
 
     @Test
     void 薪资下限不能高于上限() {
-        assertThatThrownBy(() -> JobService.validate(with(a -> {
-            a[4] = new BigDecimal("7000");
-            return a;
-        }))).isInstanceOf(BizException.class).hasMessageContaining("薪资");
+        assertThatThrownBy(() -> JobService.validate(with(f -> f.salaryMin = new BigDecimal("7000"))))
+                .isInstanceOf(BizException.class).hasMessageContaining("薪资的下限不能高于上限");
+        assertThatCode(() -> JobService.validate(with(f -> f.salaryMin = new BigDecimal("6800")))).doesNotThrowAnyException();
     }
 
     @Test
-    void 年龄范围_名额范围() {
-        assertThatThrownBy(() -> JobService.validate(with(a -> {
-            a[13] = 15;
-            return a;
-        }))).hasMessageContaining("年龄");
-        assertThatThrownBy(() -> JobService.validate(with(a -> {
-            a[21] = 0;
-            return a;
-        }))).hasMessageContaining("名额");
+    void 年龄_下限不能大于上限_只能在18到60之间_不填用默认() {
+        assertThatThrownBy(() -> JobService.validate(with(f -> {
+            f.ageMin = 46;
+            f.ageMax = 45;
+        }))).isInstanceOf(BizException.class).hasMessageContaining("年龄下限不能大于年龄上限");
+        assertThatThrownBy(() -> JobService.validate(with(f -> f.ageMin = 17))).hasMessageContaining("18–60");
+        assertThatThrownBy(() -> JobService.validate(with(f -> f.ageMax = 61))).hasMessageContaining("18–60");
+        assertThatCode(() -> JobService.validate(with(f -> {
+            f.ageMin = 18;
+            f.ageMax = 60;
+        }))).doesNotThrowAnyException();
+        assertThatCode(() -> JobService.validate(with(f -> {
+            f.ageMin = null;
+            f.ageMax = null;
+        }))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void 名额范围() {
+        assertThatThrownBy(() -> JobService.validate(with(f -> f.quotaTotal = 0))).hasMessageContaining("名额");
     }
 
     @Test
     void 缺少面试地址或职责() {
-        assertThatThrownBy(() -> JobService.validate(with(a -> {
-            a[19] = " ";
-            return a;
-        }))).hasMessageContaining("面试地址");
-        assertThatThrownBy(() -> JobService.validate(with(a -> {
-            a[15] = null;
-            return a;
-        }))).hasMessageContaining("职责");
+        assertThatThrownBy(() -> JobService.validate(with(f -> f.interviewAddress = " "))).hasMessageContaining("面试地址");
+        assertThatThrownBy(() -> JobService.validate(with(f -> f.duties = null))).hasMessageContaining("职责");
+    }
+
+    @Test
+    void 标签缺失拒绝提交_并指出缺哪几项() {
+        assertThatThrownBy(() -> JobService.validate(with(f -> {
+            f.standType = null;
+            f.latestArrival = null;
+        }))).isInstanceOf(BizException.class).hasMessageContaining("岗位标签还没填完整")
+                .hasMessageContaining("缺：站坐类型、最晚到岗要求").hasMessageContaining("补齐后才能提交审核");
+        assertThat(JobService.missingTags(with(f -> {
+            f.jobTags = List.of();
+            f.payFrequency = null;
+            f.salaryStructure = null;
+            f.shiftType = null;
+            f.standType = null;
+            f.physicalLevel = null;
+            f.overtimeReq = null;
+            f.dormType = null;
+            f.mealType = null;
+            f.latestArrival = null;
+            f.newbieFriendly = null;
+            f.trainingProvided = null;
+        }))).containsExactly("工种标签", "发薪方式", "薪资结构", "班次", "站坐类型", "体力强度", "加班要求", "住宿条件", "餐饮条件",
+                "最晚到岗要求", "是否新手友好", "是否提供培训");
+        // 「待确认」是合法取值，不算缺
+        assertThatCode(() -> JobService.validate(with(f -> {
+            f.dormType = DormType.UNKNOWN;
+            f.mealType = MealType.UNKNOWN;
+        }))).doesNotThrowAnyException();
+        assertThatThrownBy(() -> JobService.validate(with(f -> f.jobTags = List.of(JobType.ELECTRONICS, JobType.GENERAL, JobType.QC,
+                JobType.FOOD, JobType.LOGISTICS, JobType.WAREHOUSE)))).hasMessageContaining("工种标签最多选 5 个");
+    }
+
+    @Test
+    void 有无宿舍由住宿条件推出() {
+        assertThat(JobService.hasDorm(DormType.PROVIDED_FREE)).isTrue();
+        assertThat(JobService.hasDorm(DormType.PROVIDED_PAID)).isTrue();
+        assertThat(JobService.hasDorm(DormType.SUBSIDY)).isFalse();
+        assertThat(JobService.hasDorm(DormType.NONE)).isFalse();
+        assertThat(JobService.hasDorm(DormType.UNKNOWN)).isFalse();
+        assertThat(JobService.hasDorm(null)).isFalse();
     }
 
     @ParameterizedTest

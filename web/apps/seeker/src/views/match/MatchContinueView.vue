@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { showConfirmDialog } from 'vant'
+import { showConfirmDialog, showToast } from 'vant'
 import { errorMessage, isApiError } from '@shitu/api-client'
 import { IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import AppBar from '@/components/AppBar.vue'
 import { useMatchSession } from '@/composables/useMatchSession'
+import { firstMissingGroup, groupQuestions } from '@/utils/quiz'
 
 /**
  * 游客预览 → 登录后的接续页（D-62）：取出登录前答的题，按登录后的账号（专属公司 / 全平台）跑正式匹配，
  * 落到正常的匹配结果页。登录前的答案只用一次，用完即删。
+ * 提交前先对一遍当前题库：登录前的答案如果是旧版问卷的（题库版本号对不上）或者没答全，不带着去提交，回答题页补。
  */
 const router = useRouter()
 const { match, locked, appliedLock, lockText } = useMatchSession()
@@ -41,6 +43,17 @@ async function run() {
     return
   }
   try {
+    // 重新取一次题库：版本对不上时 loadQuiz 会把旧答案整份丢掉
+    const quiz = await match.loadQuiz(true)
+    const groups = groupQuestions(quiz.questions)
+    const gap = firstMissingGroup(groups, quiz.questions, match.answers)
+    if (gap >= 0) {
+      const none = !Object.keys(match.answers).length
+      showToast(none ? '题目更新了，麻烦重新答一下' : '还有题目没答完，补一下就能看结果')
+      match.setStep(none ? 0 : gap)
+      void router.replace('/match/quiz')
+      return
+    }
     await match.runMatch()
     void router.replace('/match/result')
   } catch (e) {

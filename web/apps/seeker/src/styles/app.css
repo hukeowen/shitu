@@ -127,7 +127,7 @@ span.link { min-height: 24px; }
 .chip { font-size: var(--font-size-min); line-height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-tag); background: var(--bg-fill); color: var(--text-2); border: 0; }
 .chip.chip-ok { display: inline-flex; align-items: center; gap: var(--space-1); background: var(--success-soft); color: var(--success-text); }
 button.chip { font: inherit; font-size: var(--font-size-min); }
-/* 吃住福利（包吃 / 包住 / 包吃包住）：比普通标签大一号、带底色，紧跟薪资 */
+/* 发薪方式是日结 / 周结时的醒目标签（D-65）：比普通标签大一号、带底色，紧跟薪资 */
 .perk { margin-top: var(--space-2); }
 .chip-perk { display: inline-flex; align-items: center; height: 28px; padding: 0 var(--space-3); border-radius: var(--radius-tag); background: var(--success-soft); color: var(--success-text); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); line-height: 28px; }
 /* 可点的小标签：外层撑到 44 高的点击区，里面放 .chip */
@@ -259,3 +259,10 @@ button.chip { font: inherit; font-size: var(--font-size-min); }
 .bottom-bar-gap.with-why { height: calc(128px + env(safe-area-inset-bottom)); }
 
 .sheet-sub--wrap { white-space: normal; overflow: visible; }
+
+/* AI 问薪结果（D-65）：本次匹配用到的默认做法说明，放在岗位列表上方的醒目小字块 */
+.dnotes { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-3) var(--space-4); border-radius: var(--radius-card); background: var(--primary-bg); font-size: var(--font-size-aux); line-height: 20px; color: var(--text-1); }
+.dnotes > svg { flex: none; margin-top: 2px; color: var(--primary-text); }
+.dnotes p + p { margin-top: var(--space-1); }
+/* 没找到岗位时的几个出路：单列大按钮 */
+.relax { display: grid; gap: var(--space-3); }

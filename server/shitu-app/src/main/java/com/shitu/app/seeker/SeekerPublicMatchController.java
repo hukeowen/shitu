@@ -58,7 +58,7 @@ public class SeekerPublicMatchController {
     @Operation(summary = "当前生效题库（游客可读；不记答题漏斗）")
     @GetMapping("/quiz")
     public ApiResponse<QuizService.QuizView> quiz() {
-        return ApiResponse.ok(quiz.active());
+        return ApiResponse.ok(quiz.activeForSeeker());
     }
 
     @Operation(summary = "游客匹配预览：渠道码属于正常经营的公司 → 只看该公司岗位，否则全平台；最多 3 张打码卡片；每 IP 每小时 120 次")

@@ -2,8 +2,16 @@ package com.shitu.app.config;
 
 import com.shitu.common.enums.ActorRole;
 import com.shitu.common.enums.AuthDomain;
+import com.shitu.common.enums.DormType;
 import com.shitu.common.enums.JobType;
+import com.shitu.common.enums.LatestArrival;
+import com.shitu.common.enums.MealType;
+import com.shitu.common.enums.OvertimeReq;
+import com.shitu.common.enums.PayFrequency;
+import com.shitu.common.enums.PhysicalLevel;
+import com.shitu.common.enums.SalaryPart;
 import com.shitu.common.enums.ShiftType;
+import com.shitu.common.enums.StandType;
 import com.shitu.framework.security.AuthPrincipal;
 import com.shitu.framework.tenant.TenantContext;
 import com.shitu.integration.storage.FileStorage;
@@ -83,7 +91,7 @@ public class DemoDataSeeder implements ApplicationRunner {
 
     private void seed() {
         CompanyService.Applied applied = companies.apply("13800000001", new CompanyService.ApplyCommand(
-                "昆山仕兔演示劳务派遣有限公司", "仕兔演示劳务", CREDIT, "320583DEMO", List.of(sampleFile("license", "demo/demo-license.png")), "郭伟"));
+                "昆山蓝职通演示劳务派遣有限公司", "蓝职通演示劳务", CREDIT, "320583DEMO", List.of(sampleFile("license", "demo/demo-license.png")), "郭伟"));
         String cid = applied.companyId();
         LocalDate today = LocalDate.now(clock);
         TenantContext.runAs(TenantContext.Mode.OPS, null, () ->
@@ -127,8 +135,16 @@ public class DemoDataSeeder implements ApplicationRunner {
 
     private void job(AuthPrincipal pm, String projectId, String title, JobType type, int min, int max, ShiftType shift,
                      int room, boolean aircon, int quota) {
-        String jobId = jobs.create(pm, new JobService.JobCommand(projectId, title, type, true, BigDecimal.valueOf(min),
-                BigDecimal.valueOf(max), shift, true, room, aircon, false, true, 0, 18, 45,
+        boolean night = shift == ShiftType.NIGHT || shift == ShiftType.TWO_SHIFT;
+        String jobId = jobs.create(pm, new JobService.JobCommand(projectId, title, List.of(type), true, BigDecimal.valueOf(min),
+                BigDecimal.valueOf(max), PayFrequency.MONTHLY,
+                night ? List.of(SalaryPart.BASE, SalaryPart.OVERTIME, SalaryPart.NIGHT_ALLOWANCE, SalaryPart.ATTENDANCE)
+                        : List.of(SalaryPart.BASE, SalaryPart.OVERTIME, SalaryPart.ATTENDANCE),
+                shift, type == JobType.WAREHOUSE ? StandType.STAND : StandType.MIXED,
+                type == JobType.WAREHOUSE ? PhysicalLevel.HIGH : PhysicalLevel.MEDIUM,
+                shift == ShiftType.LONG_DAY ? OvertimeReq.DAILY_2H : OvertimeReq.OCCASIONAL,
+                DormType.PROVIDED_FREE, room, aircon, false, MealType.FREE_MEAL, 0, 18, 45, LatestArrival.WITHIN_WEEK,
+                type != JobType.WAREHOUSE, true,
                 "按作业指导书完成本岗位操作，服从班组长安排；入职统一岗前培训。", "五险一金、月度全勤奖、节日福利",
                 List.of("身份证", "一寸照片 2 张"), "面试请穿运动鞋，不要化浓妆", "昆山市锦溪镇长云路 1 号东门招聘中心",
                 "工作日 09:00 / 14:00", quota)).jobId();

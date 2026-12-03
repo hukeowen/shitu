@@ -21,6 +21,7 @@ import { actionsColWidth } from '@/utils/actionsWidth'
 import { exportList, type CsvColumn } from '@/utils/exportCsv'
 import { fmtDateTime, salaryRange } from '@/utils/format'
 import JobDetailDrawer from './JobDetailDrawer.vue'
+import { jobTagsText, salaryStructureText, tagsPending } from './jobTags'
 
 /** T-302 / T-303 岗位管理（原型 v-jobs）。按钮严格按后端 allowedActions 显示 */
 const router = useRouter()
@@ -202,14 +203,23 @@ async function saveQuota() {
 const exporting = ref(false)
 const EXPORT_COLUMNS: CsvColumn<JobView>[] = [
   { header: '岗位名称', value: (j) => j.title },
-  { header: '岗位类型', value: (j) => label('JobType', j.jobType) },
+  { header: '工种', value: (j) => jobTagsText(j) },
   { header: '班次', value: (j) => label('ShiftType', j.shiftType) },
-  { header: '包吃', value: (j) => j.mealProvided },
-  { header: '包住', value: (j) => j.dormProvided },
+  { header: '站坐类型', value: (j) => label('StandType', j.standType) },
+  { header: '体力强度', value: (j) => label('PhysicalLevel', j.physicalLevel) },
+  { header: '加班要求', value: (j) => label('OvertimeReq', j.overtimeReq) },
+  { header: '住宿条件', value: (j) => label('DormType', j.dormType) },
+  { header: '餐饮条件', value: (j) => label('MealType', j.mealType) },
+  { header: '发薪方式', value: (j) => label('PayFrequency', j.payFrequency) },
+  { header: '薪资构成', value: (j) => salaryStructureText(j) },
+  { header: '最晚到岗要求', value: (j) => label('LatestArrival', j.latestArrival) },
+  { header: '新手友好', value: (j) => j.newbieFriendly },
+  { header: '提供培训', value: (j) => j.trainingProvided },
+  { header: '标签待补全', value: (j) => tagsPending(j) },
   { header: '所属项目', value: (j) => j.projectName },
   { header: '甲方', value: (j) => j.clientName },
-  { header: '薪资下限（元/月）', value: (j) => j.salaryMin, kind: 'money' },
-  { header: '薪资上限（元/月）', value: (j) => j.salaryMax, kind: 'money' },
+  { header: '月综合到手下限（元）', value: (j) => j.salaryMin, kind: 'money' },
+  { header: '月综合到手上限（元）', value: (j) => j.salaryMax, kind: 'money' },
   { header: '占用名额', value: (j) => j.quotaOccupied },
   { header: '总名额', value: (j) => j.quotaTotal },
   { header: '剩余名额', value: (j) => j.quotaRemaining },
@@ -294,7 +304,9 @@ function openDetail(j: JobView) {
           <template #default="{ row }">
             <el-button link class="title" @click="openDetail(row)">{{ row.title }}</el-button>
             <!-- 班次并进岗位副行（1280 宽把宽度让给项目列，甲方名称不折行） -->
-            <div class="sub">{{ label('JobType', row.jobType) }} · {{ label('ShiftType', row.shiftType) }}{{ row.mealProvided || row.dormProvided ? ' · ' : '' }}{{ row.mealProvided ? '包吃' : '' }}{{ row.dormProvided ? '包住' : '' }}</div>
+            <div class="sub">{{ jobTagsText(row) }} · {{ label('ShiftType', row.shiftType) }}{{ row.dormType ? ' · ' + label('DormType', row.dormType) : '' }}{{ row.mealType ? ' · ' + label('MealType', row.mealType) : '' }}</div>
+            <!-- 旧岗位标签没补齐：不进推荐，点「编辑」补 -->
+            <div v-if="tagsPending(row)" class="sub"><span class="status-tag status-tag--warning" title="标签不齐的岗位不会推荐给求职者，点「编辑」补齐">标签待补全</span></div>
           </template>
         </el-table-column>
         <el-table-column label="所属项目" min-width="192">
