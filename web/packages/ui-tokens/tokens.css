@@ -3,11 +3,11 @@
  * 定义在 vant-theme.css（手机）和 element-theme.css（后台）里。 */
 :root {
   /* 主色：主按钮底色、选中指示、强调图标 */
-  --primary:        #2B6BFF;
-  --primary-hover:  #1F58E0;   /* 悬停和按下 */
-  --primary-text:   #1F58E0;   /* 链接、浅蓝底上的选中文字 */
-  --primary-bg:     #EEF3FF;   /* 选中态底色 */
-  --primary-line:   #D6E2FF;   /* 次按钮描边 */
+  --primary:        #0848A0;
+  --primary-hover:  #063A82;   /* 悬停和按下 */
+  --primary-text:   #0848A0;   /* 链接、浅蓝底上的选中文字 */
+  --primary-bg:     #EAF1FA;   /* 选中态底色 */
+  --primary-line:   #CCDCF0;   /* 次按钮描边 */
 
   /* 底色 */
   --bg-page:   #F5F6F8;
@@ -40,7 +40,7 @@
   --domain-pending-bg:  #F1EBFD;  --domain-pending-text:  #6D3FD1;   /* 报名中（临时私域） */
 
   /* 图表分类色：主色、青、橙、紫、玫红、灰蓝，与白底对比度都不低于 3 */
-  --chart-1: #2B6BFF;
+  --chart-1: #0848A0;
   --chart-2: #0C97A6;
   --chart-3: #DB6E0B;
   --chart-4: #7C5CDB;

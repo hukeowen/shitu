@@ -18,13 +18,13 @@ html:root {
    * tools/design-guard 会校验两边一致。
    * success / warning / danger 取文字色：Element 同一个变量既当文字色又当实心按钮底色，文字色两头都达标。 */
   /* primary = --primary */
-  --el-color-primary: #2B6BFF;
-  --el-color-primary-light-3: #6B97FF;
-  --el-color-primary-light-5: #95B5FF;
-  --el-color-primary-light-7: #BFD3FF;
-  --el-color-primary-light-8: #D5E1FF;
-  --el-color-primary-light-9: #EAF0FF;
-  --el-color-primary-dark-2: #2256CC;
+  --el-color-primary: #0848A0;
+  --el-color-primary-light-3: #527FBD;
+  --el-color-primary-light-5: #84A4D0;
+  --el-color-primary-light-7: #B5C8E3;
+  --el-color-primary-light-8: #CEDAEC;
+  --el-color-primary-light-9: #E6EDF6;
+  --el-color-primary-dark-2: #063A80;
   /* success = --success-text */
   --el-color-success: #0E7C45;
   --el-color-success-light-3: #56A37D;
