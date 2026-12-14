@@ -143,7 +143,7 @@ public class MatchService {
     private final SysParams params;
 
     /** D-72 「不合适」的原因 */
-    public static final Set<String> FEEDBACK_REASONS = Set.of("SALARY_LOW", "TOO_FAR", "JOB_TYPE", "SHIFT", "OTHER");
+    public static final Set<String> FEEDBACK_REASONS = Set.of("SALARY_LOW", "TOO_FAR", "JOB_TYPE", "SHIFT", "PHYSICAL", "DORM", "ARRIVAL", "OTHER");
 
     public MatchService(QuizService quiz, MatchSessionMapper sessions, MatchResultMapper results, JobMapper jobs,
                         ProjectMapper projects, CompanyMapper companies, BizIdGenerator ids, ObjectMapper json, Clock clock,
@@ -184,7 +184,8 @@ public class MatchService {
             // D-72：本人近期说过「不合适」的岗位不再推
             Set<String> skip = recentlyDismissed(userId);
             List<JobCandidate> pool = skip.isEmpty() ? c.list() : c.list().stream().filter(j -> !skip.contains(j.jobId())).toList();
-            MatchScorer.Outcome outcome = MatchScorer.match(profile, pool, engine.config(), scope == MatchScope.ALL_PLATFORM);
+            MatchScorer.Outcome outcome = MatchScorer.match(profile, pool, engine.config(), scope == MatchScope.ALL_PLATFORM,
+                    feedbackOf(userId));
 
             LocalDateTime now = LocalDateTime.now(clock);
             MatchSession s = new MatchSession();
@@ -198,6 +199,7 @@ public class MatchService {
             s.setProfile(write(profile));
             s.setProfileVersion(profile.legacy() == null ? MatchProfile.VERSION : null);
             s.setDefaultFlags(write(profile.defaultFlags()));
+            s.setConsistencyChecks(write(com.shitu.matching.domain.Consistency.checks(profile)));
             s.setStatus(outcome.anyDisplayed() ? "MATCHED" : "NO_MATCH");
             s.setStartedAt(now);
             s.setFinishedAt(now);
@@ -327,6 +329,45 @@ public class MatchService {
                     userId, s.getSessionId(), jobId, j == null ? "" : j.getCompanyId(), reason);
             return null;
         });
+    }
+
+    /**
+     * 本人近期的「不合适」反馈，给打分用（D-73）：「不想干这个活」按那个岗位的工种累计次数，
+     * 「太远」「工资低」只看有没有说过。岗位已经删掉的反馈查不到工种，就不计入。
+     */
+    private MatchScorer.Feedback feedbackOf(String userId) {
+        int days = params.getInt("matching.feedback_memory_days", 90);
+        if (days <= 0) {
+            return MatchScorer.Feedback.NONE;
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT job_id, reason FROM match_feedback WHERE user_id = ? AND created_at >= ?",
+                userId, LocalDateTime.now(clock).minusDays(days));
+        if (rows.isEmpty()) {
+            return MatchScorer.Feedback.NONE;
+        }
+        boolean tooFar = false;
+        boolean salaryLow = false;
+        List<String> disliked = new java.util.ArrayList<>();
+        for (Map<String, Object> r : rows) {
+            String reason = String.valueOf(r.get("reason"));
+            tooFar |= "TOO_FAR".equals(reason);
+            salaryLow |= "SALARY_LOW".equals(reason);
+            if ("JOB_TYPE".equals(reason)) {
+                disliked.add(String.valueOf(r.get("job_id")));
+            }
+        }
+        Map<com.shitu.common.enums.JobType, Integer> counts = new HashMap<>();
+        if (!disliked.isEmpty()) {
+            Map<String, Job> byId = jobs.selectBatchIds(new java.util.HashSet<>(disliked)).stream()
+                    .collect(Collectors.toMap(Job::getJobId, Function.identity()));
+            for (String id : disliked) {
+                Job j = byId.get(id);
+                if (j != null) {
+                    j.tags().forEach(t -> counts.merge(t, 1, Integer::sum));
+                }
+            }
+        }
+        return new MatchScorer.Feedback(counts, tooFar, salaryLow);
     }
 
     private Set<String> dismissedIn(String sessionId) {

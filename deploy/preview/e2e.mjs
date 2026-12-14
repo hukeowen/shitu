@@ -118,7 +118,8 @@ async function loginOps() {
  * 选项都按答题页上的 data-testid 点（opt-画像字段-选项编码、mx-行-列、area-open、quiz-next），不靠文字，
  * 免得和页面下方「已回答」里的同名小标签混在一起；翻页后按进度「第 N 题」确认到了下一题。
  */
-async function answerQuiz() {
+async function answerQuiz(over = {}) {
+  // over：换掉个别答案（lastSalary / floor / commute 的选项编码），给一致性提示之类的流程用
   const q = (testid) => `[data-testid="${testid}"]`
   const attr = (testid, name) => ui.ev(`(() => { const e = document.querySelector(${JSON.stringify(q(testid))}); return e ? (e.getAttribute(${JSON.stringify(name)}) ?? '') : null })()`)
   /** 选中一个选项；已经选中的跳过 */
@@ -147,8 +148,8 @@ async function answerQuiz() {
   await next(2)
 
   // 第 2 题：上一份到手 5000—6000 → 至少到手 4000—5000
-  await pick('opt-last_salary-R5000_6000')
-  await pick('opt-salary_floor-R4000_5000')
+  await pick('opt-last_salary-' + (over.lastSalary ?? 'R5000_6000'))
+  await pick('opt-salary_floor-' + (over.floor ?? 'R4000_5000'))
   await next(3)
 
   // 第 3 题：现在住哪儿（点开后依次点 省 / 市 / 区县，选完自动关）→ 通勤 60 分钟内
@@ -162,7 +163,7 @@ async function answerQuiz() {
     }
     if (!(await area()).includes('昆山市')) throw new Error('现居区域没选上：' + (await area()))
   }
-  await pick('opt-commute-WITHIN_60MIN')
+  await pick('opt-commute-' + (over.commute ?? 'WITHIN_60MIN'))
   await next(4)
 
   // 第 4 题：年龄
@@ -183,7 +184,7 @@ async function answerQuiz() {
 
 /** 新求职者注册（可带渠道码）→ 先登录再问薪（老路径）→ 报名第一个匹配岗位（告知书、实名）。返回手机号、姓名、报名的公司。 */
 /** 新求职者注册、答完题，停在匹配结果页（还没报名）。 */
-async function registerToResult(channel) {
+async function registerToResult(channel, opts = {}) {
   const p = { phone: '139' + String(Date.now()).slice(-8), name: '验收' + hanzi() + hanzi(), idCard: idCard() }
   await ui.fresh('mobile')
   await ui.goto(channel ? '/r/' + channel : '/')
@@ -200,7 +201,9 @@ async function registerToResult(channel) {
   await ui.click('开始 AI 问薪')
   await ui.see('这次会给你找')
   await ui.clickSel('.bottom-bar .van-button--primary') // 开始回答
-  await answerQuiz()
+  await answerQuiz(opts.quiz)
+  // opts.stay：答完停在最后一题，提交由调用方来点
+  if (opts.stay) return p
   await ui.click('看看有哪些活')
   await ui.see('为你锁定', 20000)
   return p

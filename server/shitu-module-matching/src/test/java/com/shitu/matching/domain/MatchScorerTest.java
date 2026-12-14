@@ -1176,4 +1176,107 @@ class MatchScorerTest {
             throw new IllegalStateException(e);
         }
     }
+
+    // ------------------------------------------------------------------ 反选回写（D-73）
+
+    @Nested
+    class 不合适反馈参与排序 {
+
+        private int adjustOf(JobCandidate j, MatchScorer.Feedback fb) {
+            MatchScorer.Outcome o = MatchScorer.match(profile(), List.of(j), cfg2, false, fb);
+            assertThat(o.results()).hasSize(1);
+            return o.results().get(0).factors().adjust();
+        }
+
+        @Test
+        void 没有反馈时和原来一样() {
+            JobCandidate j = job("J1", "C1");
+            assertThat(MatchScorer.match(profile(), List.of(j), cfg2, false, MatchScorer.Feedback.NONE).results())
+                    .isEqualTo(MatchScorer.match(profile(), List.of(j), cfg2, false).results());
+            assertThat(adjustOf(j, MatchScorer.Feedback.NONE)).isZero();
+        }
+
+        @Test
+        void 同工种说过不想干_一次减2_两次减5_三次不再推荐_别的工种不受影响() {
+            JobCandidate j = job("J1", "C1");
+            assertThat(adjustOf(j, new MatchScorer.Feedback(java.util.Map.of(JobType.ELECTRONICS, 1), false, false))).isEqualTo(-2);
+            assertThat(adjustOf(j, new MatchScorer.Feedback(java.util.Map.of(JobType.ELECTRONICS, 2), false, false))).isEqualTo(-5);
+            MatchScorer.Feedback three = new MatchScorer.Feedback(java.util.Map.of(JobType.ELECTRONICS, 3), false, false);
+            MatchScorer.Outcome o = MatchScorer.match(profile(), List.of(j), cfg2, false, three);
+            assertThat(o.results()).as("累计 3 次：不进推荐").isEmpty();
+            assertThat(o.filtered()).as("不算硬过滤，不进被过滤原因统计").isEmpty();
+            assertThat(adjustOf(j, new MatchScorer.Feedback(java.util.Map.of(JobType.FOOD, 3), false, false))).isZero();
+        }
+
+        @Test
+        void 说过太远_三十分钟以外的岗位减2分_近的不减() {
+            MatchScorer.Feedback far = new MatchScorer.Feedback(java.util.Map.of(), true, false);
+            assertThat(adjustOf(job("J1", "C1"), far)).as("同区县估 30 分钟内").isZero();
+            assertThat(adjustOf(job(b -> b.district = "吴中"), far)).as("同市不同区县估 60 分钟内").isEqualTo(-2);
+        }
+
+        @Test
+        void 说过工资低_按底线上调一档看_够不着的减2分_不超过他选的档位上限() {
+            MatchScorer.Feedback low = new MatchScorer.Feedback(java.util.Map.of(), false, true);
+            // 默认画像底线 5001、档位上限 6000 → 按 6000 看；默认岗位到手中值 6150 够得着
+            assertThat(adjustOf(job("J1", "C1"), low)).isZero();
+            JobCandidate cheaper = job(b -> {
+                b.salaryMin = bd(5200);
+                b.salaryMax = bd(6000);
+            });
+            assertThat(score(profile(), cheaper).factors().salary()).as("没反馈时这个岗位工资项满分（中值 5600 ≥ 底线 5001）").isEqualTo(30);
+            assertThat(adjustOf(cheaper, low)).isEqualTo(-2);
+        }
+
+        @Test
+        void 几项反馈叠加_合计不超过运营微调上限() {
+            MatchScorer.Feedback all = new MatchScorer.Feedback(java.util.Map.of(JobType.ELECTRONICS, 2), true, true);
+            JobCandidate j = job(b -> {
+                b.district = "吴中";
+                b.salaryMin = bd(5200);
+                b.salaryMax = bd(6000);
+            });
+            assertThat(adjustOf(j, all)).isEqualTo(-5);
+        }
+    }
+
+    // ------------------------------------------------------------------ 一致性校验（D-74）
+
+    @Nested
+    class 一致性校验 {
+
+        @Test
+        void 默认画像不触发() {
+            assertThat(Consistency.checks(profile())).isEmpty();
+            assertThat(Consistency.notes(profile())).isEmpty();
+        }
+
+        @Test
+        void 底线比上一份高两档及以上才提示_高一档不提示_底线不确定不提示() {
+            // 上一份 5000—6000（第 3 档）
+            assertThat(Consistency.checks(profile(b -> b.salaryFloorMin = 6001))).as("6000—8000，高一档").isEmpty();
+            assertThat(Consistency.checks(profile(b -> b.salaryFloorMin = 8001))).as("8000—10000，高两档")
+                    .containsExactly(Consistency.SALARY_GAP_LARGE);
+            assertThat(Consistency.checks(profile(b -> b.salaryFloorMin = 4000))).as("比上一份低").isEmpty();
+            assertThat(Consistency.checks(profile(b -> {
+                b.salaryFloorMin = 8001;
+                b.salaryUnsure = true;
+            }))).isEmpty();
+            assertThat(Consistency.checks(profile(b -> {
+                b.salaryFloorMin = 8001;
+                b.lastSalaryRange = "UNKNOWN";
+            }))).as("上一份说不清，没法比").isEmpty();
+        }
+
+        @Test
+        void 三十分钟内通勤又住宿舍_提示并写进结果说明() {
+            MatchProfile p = profile(b -> b.commuteAccept = CommuteAccept.WITHIN_30MIN);
+            assertThat(Consistency.checks(p)).containsExactly(Consistency.COMMUTE_LIVING_CONFLICT);
+            assertThat(ReasonText.defaultNotes(p)).anyMatch(n -> n.contains("已按住宿舍给你找"));
+            assertThat(Consistency.checks(profile(b -> {
+                b.commuteAccept = CommuteAccept.WITHIN_30MIN;
+                b.livingPlan = LivingPlan.HOME;
+            }))).isEmpty();
+        }
+    }
 }

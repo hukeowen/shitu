@@ -15,6 +15,7 @@ import {
   answerTexts,
   firstMissing,
   firstMissingGroup,
+  groupIndexOf,
   followUpOptions,
   groupQuestions,
   isAnswered,
@@ -337,6 +338,33 @@ const allRejectQ = computed(() =>
 let rejectConfirmed = false
 watch(allRejectQ, (q) => { if (!q) rejectConfirmed = false })
 
+/**
+ * 一致性提示（D-74，规则与后端 Consistency 一致）：答案之间对不上时提交前问一次，可以继续；
+ * 同一组答案只问一次，改过相关的题会重新问。
+ */
+function optionIndex(field: string): number {
+  const q = questions.value.find((x) => x.profileField === field && visible(x))
+  const code = q ? answers.value[q.seq]?.code : undefined
+  return q && code ? q.options.findIndex((o) => o.code === code && o.min != null) : -1
+}
+function codeOf(field: string): string | undefined {
+  const q = questions.value.find((x) => x.profileField === field && visible(x))
+  return q ? answers.value[q.seq]?.code : undefined
+}
+const inconsistencies = computed(() => {
+  const out: { key: string; field: string; message: string }[] = []
+  const last = optionIndex('last_salary')
+  const floor = optionIndex('salary_floor')
+  if (last >= 0 && floor - last >= 2) {
+    out.push({ key: `salary:${last}:${floor}`, field: 'salary_floor', message: '你要的最低工资比上一份高出不少，能匹配到的岗位可能会少一些。是不是选对了？' })
+  }
+  if (codeOf('commute') === 'WITHIN_30MIN' && codeOf('living_plan') === 'DORM') {
+    out.push({ key: 'commute-dorm', field: 'living_plan', message: '你选了路上 30 分钟以内，又选了住厂里宿舍。住宿舍的话离家远近就不要紧了，我们按住宿舍给你找，可以吗？' })
+  }
+  return out
+})
+const confirmedChecks = new Set<string>()
+
 async function submit() {
   const gi = firstMissingGroup(groups.value, questions.value, answers.value)
   if (gi >= 0) {
@@ -356,6 +384,16 @@ async function submit() {
       rejectConfirmed = true
     } catch {
       jump(Math.max(0, groups.value.findIndex((g) => g.questions.some((q) => q.seq === allRejectQ.value?.seq))))
+      return
+    }
+  }
+  for (const c of inconsistencies.value) {
+    if (confirmedChecks.has(c.key)) continue
+    try {
+      await showConfirmDialog({ title: '确认一下', message: c.message, confirmButtonText: '没选错，继续', cancelButtonText: '回去改一下' })
+      confirmedChecks.add(c.key)
+    } catch {
+      jump(Math.max(0, groupIndexOf(groups.value, c.field)))
       return
     }
   }

@@ -125,32 +125,48 @@ if (!match.quiz) void match.loadQuiz().catch(() => undefined)
  * 「这个不合适」（D-72）：选一个原因，这个岗位马上从结果里拿掉，近期重新匹配也不再推。
  * 选了工资 / 距离 / 工种 / 班次的，顺手给一个「改这一条再找」的入口——改不改由本人决定，不替他改答案。
  */
-const REASONS: { code: MatchDismissReason; name: string; fix?: { field: string; text: string; btn: string } }[] = [
+type Fix = { field: string; text: string; btn: string }
+const REASONS: { code: MatchDismissReason | 'CONDITIONS'; name: string; fix?: Fix }[] = [
   { code: 'SALARY_LOW', name: '工资低了', fix: { field: 'salary_floor', text: '觉得工资低？把最低工资要求改高一点，再找一次。', btn: '改工资要求' } },
   { code: 'TOO_FAR', name: '离得太远', fix: { field: 'commute', text: '觉得太远？把上班路程改短一点，再找一次。', btn: '改通勤要求' } },
   { code: 'JOB_TYPE', name: '不想干这个活', fix: { field: 'job_reject', text: '不想干这类活？在「不想做的工作」里勾上它，再找一次。', btn: '改不想做的工作' } },
-  { code: 'SHIFT', name: '班次 / 加班不合适', fix: { field: 'work_conditions', text: '班次或加班不合适？把能接受的工作条件改一下，再找一次。', btn: '改工作条件' } },
+  // 点了再问是哪一条（整改意见：条件不合适 → 班次 / 体力 / 住宿 / 到岗时间）
+  { code: 'CONDITIONS', name: '工作条件不合适' },
   { code: 'OTHER', name: '其他原因' },
 ]
+const CONDITIONS: { code: MatchDismissReason; name: string; fix: Fix }[] = [
+  { code: 'SHIFT', name: '班次 / 加班不合适', fix: { field: 'work_conditions', text: '班次或加班不合适？把能接受的工作条件改一下，再找一次。', btn: '改工作条件' } },
+  { code: 'PHYSICAL', name: '太累，体力吃不消', fix: { field: 'work_conditions', text: '觉得太累？把「重体力」改成不接受，再找一次。', btn: '改工作条件' } },
+  { code: 'DORM', name: '住的不合适', fix: { field: 'living_plan', text: '住的不合适？把上班后打算住哪儿改一下，再找一次。', btn: '改住宿安排' } },
+  { code: 'ARRIVAL', name: '到岗时间赶不上', fix: { field: 'available_time', text: '到岗时间赶不上？把最快什么时候能到岗改一下，再找一次。', btn: '改到岗时间' } },
+]
+const condShow = ref(false)
 const sheetShow = ref(false)
 const sheetJob = ref<{ jobId: string; title: string } | null>(null)
 const dismissing = ref(false)
 /** 最近一次选的原因对应的「改这一条」入口 */
-const fix = ref<{ field: string; text: string; btn: string } | null>(null)
+const fix = ref<Fix | null>(null)
 const dismissed = computed(() => outcome.value?.dismissed ?? 0)
 const sheetActions = REASONS.map((r) => ({ name: r.name, code: r.code }))
+const condActions = CONDITIONS.map((r) => ({ name: r.name, code: r.code }))
 function askDismiss(j: { jobId: string; title: string }) {
   sheetJob.value = j
   sheetShow.value = true
 }
-async function onReason(item: { code: MatchDismissReason }) {
+async function onReason(item: { code: MatchDismissReason | 'CONDITIONS' }) {
   const j = sheetJob.value
   sheetShow.value = false
+  condShow.value = false
+  if (item.code === 'CONDITIONS') {
+    condShow.value = true
+    return
+  }
+  const code = item.code
   if (!j || dismissing.value) return
   dismissing.value = true
   try {
-    match.setOutcome(await seekerApi.dismissJob(j.jobId, item.code))
-    fix.value = REASONS.find((r) => r.code === item.code)?.fix ?? null
+    match.setOutcome(await seekerApi.dismissJob(j.jobId, code))
+    fix.value = [...REASONS, ...CONDITIONS].find((r) => r.code === code)?.fix ?? null
     showSuccessToast('记下了，不再推这个')
   } catch (e) {
     showToast(errorMessage(e, '没有记上，请稍后再试'))
@@ -332,6 +348,7 @@ function rematch(field?: string) {
       </div>
     </template>
     <van-action-sheet v-model:show="sheetShow" :title="sheetJob ? `「${sheetJob.title}」哪里不合适？` : ''" :actions="sheetActions" cancel-text="点错了，不选" close-on-click-action teleport="body" @select="onReason" />
+    <van-action-sheet v-model:show="condShow" title="是哪一条不合适？" :actions="condActions" cancel-text="点错了，不选" close-on-click-action teleport="body" @select="onReason" />
   </div>
 </template>
 

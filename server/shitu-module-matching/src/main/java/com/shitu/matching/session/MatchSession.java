@@ -27,6 +27,8 @@ public class MatchSession {
     private Integer profileVersion;
     /** JSON 字符串数组：本次画像用到的默认策略标记（V1_7_8） */
     private String defaultFlags;
+    /** JSON 字符串数组：这次答案触发的一致性校验（D-74，V1_8_3）；null = 早于 D-74 的会话 */
+    private String consistencyChecks;
     /** MATCHED / NO_MATCH */
     private String status;
     private LocalDateTime startedAt;

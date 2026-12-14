@@ -606,7 +606,7 @@ export interface MatchResultCard {
 }
 
 /** D-72 「这个不合适」的原因 */
-export type MatchDismissReason = 'SALARY_LOW' | 'TOO_FAR' | 'JOB_TYPE' | 'SHIFT' | 'OTHER'
+export type MatchDismissReason = 'SALARY_LOW' | 'TOO_FAR' | 'JOB_TYPE' | 'SHIFT' | 'PHYSICAL' | 'DORM' | 'ARRIVAL' | 'OTHER'
 
 export interface MatchOutcome {
   sessionId: string
@@ -1765,6 +1765,11 @@ export interface QuizFunnel {
   submitted: number
   matched: number
   applied: number
+  /** 匹配次数 / 其中用了默认策略的 / 做过一致性校验的（D-74 之后的）/ 其中答案对不上被提示的 */
+  sessions?: number
+  sessionsDefault?: number
+  sessionsChecked?: number
+  sessionsInconsistent?: number
   /** 按生效题库逐题：entered 进到过这道题的人数；left 最远只做到这道题、之后也没提交答案的人数 */
   steps?: { seq: number; stem: string; entered: number; left: number }[]
   /** 推荐被求职者说「不合适」的情况（D-72） */

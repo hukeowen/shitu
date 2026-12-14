@@ -10,6 +10,48 @@ export default (h) => {
   }
 
   return {
+    // 一致性提示（D-74）：底线比上一份高两档 + 30 分钟内通勤又住宿舍 → 提交前各问一次；
+    // 「回去改一下」跳回那道题且不提交；再提交、两条都确认后照常匹配，库里记下触发的两条，结果页有说明，中台有比例。
+    async quizConsistency() {
+      const ui = h.ui
+      const p = await h.registerToResult(null, { quiz: { lastSalary: 'BELOW_4000', floor: 'R5000_6000', commute: 'WITHIN_30MIN' }, stay: true })
+      const uid = userIdOf(p.phone)
+      const sessions = () => num(`SELECT COUNT(*) FROM match_session WHERE user_id = '${uid}'`)
+      await ui.click('看看有哪些活')
+      await ui.see('比上一份高出不少')
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/qc-1.png')
+      await ui.click('回去改一下')
+      await ui.see(/第 2 题/)
+      if (sessions() !== 0) throw new Error('点了「回去改一下」不应该提交匹配')
+      // 答案都还在：一路「下一题」回到最后一题再提交
+      for (let n = 3; n <= 7; n++) { await ui.clickSel('[data-testid="quiz-next"]', { wait: 2500 }); await ui.see(new RegExp(`第 ${n} 题`)) }
+      await ui.click('看看有哪些活')
+      await ui.see('比上一份高出不少')
+      await ui.click('没选错，继续')
+      await ui.see('按住宿舍给你找')
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/qc-2.png')
+      await ui.click('没选错，继续')
+      await ui.see(/为你锁定|暂时没有/, 20000)
+      if (sessions() !== 1) throw new Error('确认后应该正好提交一次匹配，实际 ' + sessions())
+      const checks = String(one(`SELECT CAST(consistency_checks AS CHAR) FROM match_session WHERE user_id = '${uid}'`))
+      for (const c of ['SALARY_GAP_LARGE', 'COMMUTE_LIVING_CONFLICT']) if (!checks.includes(c)) throw new Error(`库里没有记下 ${c}：${checks}`)
+      if (String(await ui.ev('document.body.innerText')).includes('为你锁定')) {
+        await ui.see('按你填写的最低要求匹配')
+        await ui.see('已按住宿舍给你找')
+        if (process.env.E2E_SHOTS) { await ui.ev(`document.querySelector('[data-testid="default-notes"]')?.scrollIntoView({ block: 'center' })`); await ui.sleep(400); await ui.shot('/tmp/qc-3.png') }
+      } else {
+        ui.log('   · 这组答案没有匹配到岗位，跳过结果页说明的核对')
+      }
+      await h.loginOps()
+      await ui.goto('/ops/engine/quiz')
+      await ui.see('答题质量')
+      await ui.see('答案对不上被提示')
+      const pct = await ui.ev(`[...document.querySelectorAll('[data-testid="quiz-quality"] .qq__num')].map((e) => e.textContent.trim()).join('|')`)
+      if (!/^\d+%\|\d+%$/.test(pct)) throw new Error('中台「答题质量」两个比例没有显示出来：' + pct)
+      if (pct.endsWith('|0%')) throw new Error('刚触发过一致性提示，中台比例不该是 0%：' + pct)
+      if (process.env.E2E_SHOTS) { await ui.ev(`document.querySelector('[data-testid="quiz-quality"]').scrollIntoView({ block: 'start' })`); await ui.sleep(400); await ui.shot('/tmp/qc-4.png') }
+    },
+
     async guestQuiz() {
       const ui = h.ui
       const companyId = one('SELECT company_id FROM company ORDER BY company_id LIMIT 1')
@@ -106,6 +148,16 @@ export default (h) => {
       for (let left = n - 1; left > 0; left--) {
         await ui.sleep(2500) // 等上一条轻提示消失
         await ui.clickSel('[data-testid="dismiss-0"]')
+        if (left === n - 1 && n > 2) {
+          // 第二张走两级：工作条件不合适 → 太累
+          await ui.click('工作条件不合适')
+          await ui.see('是哪一条不合适？')
+          await ui.click('太累，体力吃不消')
+          await ui.see('记下了')
+          if (num(`SELECT COUNT(*) FROM match_feedback WHERE user_id = '${uid}' AND reason = 'PHYSICAL'`) !== 1) throw new Error('「太累」没有记成 PHYSICAL')
+          await ui.see('觉得太累？')
+          continue
+        }
         await ui.click('离得太远')
         await ui.see('记下了')
       }

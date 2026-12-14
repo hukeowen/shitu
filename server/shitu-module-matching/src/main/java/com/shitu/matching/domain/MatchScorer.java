@@ -143,7 +143,40 @@ public final class MatchScorer {
     private MatchScorer() {
     }
 
+    /**
+     * 求职者以前在结果页点「不合适」留下的反馈（D-73，整改意见「反选回写」）。只影响排序，不改他自己填的答案。
+     *
+     * @param typeDislikes 说过「不想干这个活」的工种 → 次数
+     * @param tooFar       说过「太远」
+     * @param salaryLow    说过「工资低」
+     */
+    public record Feedback(Map<JobType, Integer> typeDislikes, boolean tooFar, boolean salaryLow) {
+        public static final Feedback NONE = new Feedback(Map.of(), false, false);
+
+        public Feedback {
+            typeDislikes = typeDislikes == null ? Map.of() : Map.copyOf(typeDislikes);
+        }
+
+        /** 这个岗位的工种被说过几次「不想干」（多个工种取最多的那个）。 */
+        int dislikes(JobCandidate j) {
+            return j.jobTags().stream().mapToInt(t -> typeDislikes.getOrDefault(t, 0)).max().orElse(0);
+        }
+    }
+
+    /** 同一工种被说「不想干」到这个次数：不再进推荐（整改意见：累计 3 次强降权，不进前 3）。 */
+    static final int DISLIKE_BLOCK_AT = 3;
+    /** 「太远」「工资低」反馈各自的减分；「不想干」1 次减 2 分、2 次减 5 分。都算在运营微调里，合计仍不超过 ±maxTotal。 */
+    static final int FEEDBACK_MINOR = 2;
+    static final int DISLIKE_ONCE = 2;
+    static final int DISLIKE_TWICE = 5;
+    /** 「工资低」：按底线上调一档（1000 元）来看，但不超过他选的底线档位上限。 */
+    static final int SALARY_STEP = 1000;
+
     public static Outcome match(MatchProfile p, List<JobCandidate> jobs, EngineConfig cfg, boolean publicScope) {
+        return match(p, jobs, cfg, publicScope, Feedback.NONE);
+    }
+
+    public static Outcome match(MatchProfile p, List<JobCandidate> jobs, EngineConfig cfg, boolean publicScope, Feedback fb) {
         Map<FilterReason, Integer> filtered = new LinkedHashMap<>();
         List<JobCandidate> passed = new ArrayList<>();
         for (JobCandidate j : jobs) {
@@ -152,12 +185,16 @@ public final class MatchScorer {
                 filtered.merge(r.get(), 1, Integer::sum);
                 continue;
             }
+            // 不算硬过滤（不进「被过滤原因」统计）：这是他本人反复说不想干的工种
+            if (fb.dislikes(j) >= DISLIKE_BLOCK_AT) {
+                continue;
+            }
             passed.add(j);
         }
         Set<JobType> hot = hotTags(jobs);
         List<Scored> scored = new ArrayList<>();
         for (JobCandidate j : passed) {
-            scored.add(score(p, j, cfg, hot));
+            scored.add(score(p, j, cfg, hot, fb));
         }
         scored.sort(Comparator.comparing(Scored::matchScore).reversed()
                 .thenComparing(s -> s.job().quotaRemaining())
@@ -378,6 +415,10 @@ public final class MatchScorer {
     }
 
     static Scored score(MatchProfile p, JobCandidate j, EngineConfig cfg, Set<JobType> hot) {
+        return score(p, j, cfg, hot, Feedback.NONE);
+    }
+
+    static Scored score(MatchProfile p, JobCandidate j, EngineConfig cfg, Set<JobType> hot, Feedback fb) {
         EngineConfig.FactorWeights w = cfg.factorWeights();
         Commute c = commute(p, j);
         boolean range = c.tier() != Tier.UNKNOWN && c.tier() != Tier.FAR && inRange(p.commuteAccept(), c.tier());
@@ -457,7 +498,7 @@ public final class MatchScorer {
             case WITHIN_MONTH, UNSURE -> 6;
         };
 
-        int adjust = adjust(j, cfg.adjust());
+        int adjust = adjust(j, cfg.adjust(), feedbackPenalty(p, j, c, fb));
         FactorScores f = new FactorScores(scale(salary, w.salary(), N_SALARY), scale(jobType, w.jobType(), N_JOB_TYPE),
                 scale(commute, w.commute(), N_COMMUTE), scale(conditions, w.conditions(), N_CONDITIONS),
                 scale(living, w.living(), N_LIVING), scale(arrival, w.arrival(), N_ARRIVAL), adjust);
@@ -495,7 +536,32 @@ public final class MatchScorer {
 
     /** 运营微调：各项加减分之和夹在 ±maxTotal 之内。 */
     static int adjust(JobCandidate j, EngineConfig.Adjust a) {
-        int sum = 0;
+        return adjust(j, a, 0);
+    }
+
+    /** 本人历史反馈带来的减分（微调项五）。 */
+    static int feedbackPenalty(MatchProfile p, JobCandidate j, Commute c, Feedback fb) {
+        int n = fb.dislikes(j);
+        int pen = n >= 2 ? DISLIKE_TWICE : n == 1 ? DISLIKE_ONCE : 0;
+        // 说过「太远」：通勤按收紧一档看，30 分钟以外的岗位减分（不改他选的通勤答案）
+        if (fb.tooFar() && (c.tier() == Tier.T60 || c.tier() == Tier.FAR)) {
+            pen += FEEDBACK_MINOR;
+        }
+        // 说过「工资低」：底线按上调一档看（不超过他选的档位上限），够不着的岗位减分
+        if (fb.salaryLow() && p.salaryFloorMin() != null && p.salaryFloorMin() > 0) {
+            int raised = p.salaryFloorMin() + SALARY_STEP;
+            if (p.salaryFloorMax() != null && p.salaryFloorMax() > p.salaryFloorMin()) {
+                raised = Math.min(raised, p.salaryFloorMax());
+            }
+            if (salaryGap(raised, j).signum() > 0) {
+                pen += FEEDBACK_MINOR;
+            }
+        }
+        return pen;
+    }
+
+    static int adjust(JobCandidate j, EngineConfig.Adjust a, int feedbackPenalty) {
+        int sum = -feedbackPenalty;
         if (j.quotaRemaining() > 0 && j.quotaRemaining() <= a.lowQuotaMax()) {
             sum += a.lowQuotaBonus();
         }

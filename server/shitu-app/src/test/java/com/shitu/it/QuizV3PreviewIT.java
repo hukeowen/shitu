@@ -245,7 +245,7 @@ class QuizV3PreviewIT extends FlowItSupport {
         assertThat(jobIds(after)).as("点了不合适，这次结果里不再显示").doesNotContain(j1);
         assertThat(after.get("results").size()).isEqualTo(shown - 1);
         assertThat(after.get("dismissed").asInt()).isEqualTo(1);
-        data(call(post("/api/v1/seeker/match/feedback"), s, Map.of("jobId", j1, "reason", "TOO_FAR")));
+        data(call(post("/api/v1/seeker/match/feedback"), s, Map.of("jobId", j1, "reason", "PHYSICAL")));
         assertThat(jdbc.queryForObject("SELECT CONCAT(reason, '|', company_id) FROM match_feedback WHERE user_id = ? AND job_id = ?",
                 String.class, uid, j1)).as("重复点不报错，原因以第一次为准").isEqualTo("SALARY_LOW|" + c.companyId());
         assertThat(code(call(get("/api/v1/seeker/jobs/" + j1), s, null))).as("说过不合适的岗位不能再进详情报名").isEqualTo("APP_4004");
@@ -270,6 +270,36 @@ class QuizV3PreviewIT extends FlowItSupport {
         // 超过排除天数后恢复推荐
         jdbc.update("UPDATE match_feedback SET created_at = created_at - INTERVAL 31 DAY WHERE user_id = ?", uid);
         assertThat(jobIds(data(call(post("/api/v1/seeker/match"), s, matchReq())))).contains(j1);
+
+        // D-73 反馈参与排序：同工种说过 1、2 次「不想干这个活」只降分，仍然推荐；满 3 次这个工种不再推
+        String adjustSql = "SELECT CAST(JSON_EXTRACT(r.factor_scores, '$.adjust') AS SIGNED) FROM match_result r "
+                + "JOIN match_session ms ON ms.session_id = r.session_id WHERE ms.user_id = ? AND r.job_id = ? ORDER BY ms.started_at DESC, ms.session_id DESC LIMIT 1";
+        int baseAdjust = jdbc.queryForObject(adjustSql, Integer.class, uid, j1);
+        for (int i = 1; i <= 3; i++) {
+            jdbc.update("INSERT INTO match_feedback (user_id, session_id, job_id, company_id, reason, created_at) "
+                    + "VALUES (?, ?, ?, ?, 'JOB_TYPE', NOW(3) - INTERVAL 31 DAY)", uid, "MS_IT_FB_" + uid + i, j1, c.companyId());
+            JsonNode again = data(call(post("/api/v1/seeker/match"), s, matchReq()));
+            if (i < 3) {
+                assertThat(jobIds(again)).as("说过 %d 次：降分但还推", i).contains(j1);
+                assertThat(jdbc.queryForObject(adjustSql, Integer.class, uid, j1)).as("微调分里扣掉了反馈的分（1 次 2 分、2 次 5 分）")
+                        .isEqualTo(Math.max(-5, baseAdjust - (i == 1 ? 2 : 5)));
+            } else {
+                assertThat(jobIds(again)).as("说过 3 次：同工种不再推").doesNotContain(j1);
+            }
+        }
+        jdbc.update("DELETE FROM match_feedback WHERE user_id = ?", uid);
+        assertThat(jobIds(data(call(post("/api/v1/seeker/match"), s, matchReq())))).contains(j1);
+
+        // D-74 一致性校验：正常答案不触发；底线比上一份高两档 → 记一条，结果里说明按什么匹配
+        String checksSql = "SELECT CAST(consistency_checks AS CHAR) FROM match_session WHERE user_id = ? ORDER BY started_at DESC, session_id DESC LIMIT 1";
+        assertThat(jdbc.queryForObject(checksSql, String.class, uid)).isEqualTo("[]");
+        JsonNode gap = data(call(post("/api/v1/seeker/match"), s, Map.of("answers", v3Answers(city, 4, Map.of("seq", 4, "code", "R8000_10000")))));
+        assertThat(jdbc.queryForObject(checksSql, String.class, uid)).contains("SALARY_GAP_LARGE");
+        assertThat(gap.get("defaultNotes").toString()).contains("按你填写的最低要求匹配，实际岗位工资以岗位详情为准");
+        JsonNode fn = data(call(get("/api/v1/ops/reports/quiz-funnel?days=7"), ops, null));
+        assertThat(fn.get("sessionsInconsistent").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(fn.get("sessionsChecked").asInt()).isGreaterThanOrEqualTo(fn.get("sessionsInconsistent").asInt());
+        assertThat(fn.get("sessions").asInt()).isGreaterThanOrEqualTo(fn.get("sessionsChecked").asInt());
 
         // 年龄超出岗位年龄要求（默认 18–45）→ 被过滤
         JsonNode m2 = data(call(post("/api/v1/seeker/match"), s, Map.of("answers", v3Answers(city, 9, Map.of("seq", 9, "number", 50)))));

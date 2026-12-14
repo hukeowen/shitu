@@ -158,6 +158,11 @@ public class ReportService {
         m.put("matched", count("SELECT COUNT(DISTINCT user_id) FROM match_session WHERE started_at >= ? AND status = 'MATCHED'", Date.valueOf(from)));
         m.put("applied", count("SELECT COUNT(DISTINCT a.user_id) FROM application a JOIN match_session s ON s.session_id = a.match_session_id "
                 + "WHERE s.started_at >= ?", Date.valueOf(from)));
+        // 整改意见的两项问卷指标：默认策略使用率（目标 ≤ 35%）、一致性校验触发率（目标 ≤ 10%），按匹配次数算
+        m.put("sessions", count("SELECT COUNT(*) FROM match_session WHERE started_at >= ?", Date.valueOf(from)));
+        m.put("sessionsDefault", count("SELECT COUNT(*) FROM match_session WHERE started_at >= ? AND JSON_LENGTH(default_flags) > 0", Date.valueOf(from)));
+        m.put("sessionsChecked", count("SELECT COUNT(*) FROM match_session WHERE started_at >= ? AND consistency_checks IS NOT NULL", Date.valueOf(from)));
+        m.put("sessionsInconsistent", count("SELECT COUNT(*) FROM match_session WHERE started_at >= ? AND JSON_LENGTH(consistency_checks) > 0", Date.valueOf(from)));
         m.put("steps", quizSteps(from));
         m.put("dismiss", dismissStats(from));
         return m;
@@ -175,7 +180,7 @@ public class ReportService {
                 + "GROUP BY reason ORDER BY cnt DESC, reason", Date.valueOf(from))));
         m.put("topJobs", Rows.camel(jdbc.queryForList("SELECT f.job_id, MAX(j.title) AS title, MAX(c.name) AS company_name, COUNT(*) AS cnt, "
                 + "SUM(f.reason = 'SALARY_LOW') AS salary_low, SUM(f.reason = 'TOO_FAR') AS too_far, SUM(f.reason = 'JOB_TYPE') AS job_type, "
-                + "SUM(f.reason = 'SHIFT') AS shift, SUM(f.reason = 'OTHER') AS other "
+                + "SUM(f.reason IN ('SHIFT', 'PHYSICAL', 'DORM', 'ARRIVAL')) AS shift, SUM(f.reason = 'OTHER') AS other "
                 + "FROM match_feedback f LEFT JOIN job j ON j.job_id = f.job_id LEFT JOIN company c ON c.company_id = f.company_id "
                 + "WHERE f.created_at >= ? GROUP BY f.job_id ORDER BY cnt DESC, f.job_id LIMIT 10", Date.valueOf(from))));
         return m;

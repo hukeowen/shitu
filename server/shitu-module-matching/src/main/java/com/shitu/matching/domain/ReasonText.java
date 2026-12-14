@@ -181,6 +181,7 @@ public final class ReasonText {
         if (allAccept(p)) {
             n.add("你选择了全部接受，系统将优先按工资、通勤、工种匹配推荐。");
         }
+        n.addAll(Consistency.notes(p));
         return n;
     }
 

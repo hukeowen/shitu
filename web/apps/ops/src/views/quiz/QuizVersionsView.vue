@@ -54,7 +54,7 @@ const paged = computed(() => rows.value.slice((page.value - 1) * pageSize.value,
  * 「打开答题页」来自单独的打开记录，后三步来自匹配会话，两者不是同一批人的逐级筛选：
  * 打开记录不完整时会出现「提交人数 > 打开人数」，此时不计算转化率，并明确提示原因。
  */
-const DISMISS_TEXT: Record<string, string> = { SALARY_LOW: '工资低', TOO_FAR: '太远', JOB_TYPE: '不想干这个活', SHIFT: '班次 / 加班不合适', OTHER: '其他' }
+const DISMISS_TEXT: Record<string, string> = { SALARY_LOW: '工资低', TOO_FAR: '太远', JOB_TYPE: '不想干这个活', SHIFT: '班次 / 加班不合适', PHYSICAL: '太累', DORM: '住的不合适', ARRIVAL: '到岗时间赶不上', OTHER: '其他' }
 const funnelDays = ref(7)
 const funnel = ref<QuizFunnel | null>(null)
 const funnelLoading = ref(false)
@@ -76,6 +76,21 @@ async function loadFunnel() {
   }
 }
 onMounted(loadFunnel)
+/** 整改意见的两项问卷指标：默认策略使用率（目标 ≤ 35%）、一致性校验触发率（目标 ≤ 10%） */
+const quality = computed(() => {
+  const f = funnel.value
+  if (!f || f.sessions == null) return null
+  const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : null)
+  const d = pct(f.sessionsDefault ?? 0, f.sessions)
+  const c = pct(f.sessionsInconsistent ?? 0, f.sessionsChecked ?? 0)
+  return {
+    sessions: f.sessions,
+    items: [
+      { key: 'default', label: '用了默认策略', hint: '有题选了「不确定 / 都可以」，系统按默认值推荐', n: f.sessionsDefault ?? 0, of: f.sessions, pct: d, target: 35, hot: d != null && f.sessions >= 10 && d > 35 },
+      { key: 'check', label: '答案对不上被提示', hint: '工资底线比上一份高两档以上，或选了 30 分钟内通勤又住宿舍', n: f.sessionsInconsistent ?? 0, of: f.sessionsChecked ?? 0, pct: c, target: 10, hot: c != null && (f.sessionsChecked ?? 0) >= 10 && c > 10 },
+    ],
+  }
+})
 const funnelEmpty = computed(() => !!funnel.value && funnel.value.opened === 0 && funnel.value.submitted === 0)
 const funnelSteps = computed(() => {
   const f = funnel.value
@@ -316,6 +331,19 @@ async function publish(v: QuizView) {
       <p v-if="funnel.steps.every((s) => s.entered === 0)" class="t-xs steps-note">这段时间还没有答题数据。数据从求职者端升级后开始记录，之前的答题不在统计里。</p>
     </div>
 
+    <div v-if="quality" class="card steps" data-testid="quiz-quality">
+      <div class="card__hd"><h3>答题质量</h3><span class="t-xs">近 {{ funnel?.days }} 天 · 共 {{ quality.sessions }} 次匹配 · 比例偏高说明题目不好答，或选项没覆盖到</span></div>
+      <p v-if="!quality.sessions" class="t-xs steps-note">这段时间还没有匹配记录。</p>
+      <div v-else class="qq">
+        <div v-for="it in quality.items" :key="it.key" class="qq__it">
+          <div class="qq__label">{{ it.label }}</div>
+          <div class="qq__num tnum" :class="{ 'step-hot': it.hot }">{{ it.pct == null ? '—' : `${it.pct}%` }}</div>
+          <div class="t-xs">{{ it.of ? `${it.n} / ${it.of} 次` : '还没有数据' }} · 目标不超过 {{ it.target }}%</div>
+          <div class="t-xs qq__hint">{{ it.hint }}</div>
+        </div>
+      </div>
+    </div>
+
     <div v-if="funnel?.dismiss" class="card steps" data-testid="dismiss-stats">
       <div class="card__hd"><h3>推荐被说「不合适」</h3><span class="t-xs">近 {{ funnel.days }} 天 · 求职者在匹配结果页点「这个不合适」并选的原因 · 用来检查岗位标签和题目问得准不准</span></div>
       <p v-if="!funnel.dismiss.total" class="t-xs steps-note">这段时间还没有人点「这个不合适」。</p>
@@ -331,7 +359,7 @@ async function publish(v: QuizView) {
           <el-table-column label="工资低" width="90" align="right"><template #default="{ row }"><span class="tnum">{{ row.salaryLow || '—' }}</span></template></el-table-column>
           <el-table-column label="太远" width="80" align="right"><template #default="{ row }"><span class="tnum">{{ row.tooFar || '—' }}</span></template></el-table-column>
           <el-table-column label="不想干" width="90" align="right"><template #default="{ row }"><span class="tnum">{{ row.jobType || '—' }}</span></template></el-table-column>
-          <el-table-column label="班次加班" width="100" align="right"><template #default="{ row }"><span class="tnum">{{ row.shift || '—' }}</span></template></el-table-column>
+          <el-table-column label="工作条件" width="100" align="right"><template #default="{ row }"><span class="tnum">{{ row.shift || '—' }}</span></template></el-table-column>
           <el-table-column label="其他" width="80" align="right"><template #default="{ row }"><span class="tnum">{{ row.other || '—' }}</span></template></el-table-column>
         </el-table>
       </template>
@@ -372,6 +400,11 @@ async function publish(v: QuizView) {
 .dz-r { display: inline-block; margin-left: var(--space-4); }
 .steps-note { padding: var(--space-3) var(--space-4); color: var(--text-3); }
 .step-hot { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
+.qq { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-4); }
+.qq__it { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.qq__label { font-size: var(--font-size-body); color: var(--text-2); }
+.qq__num { font-size: var(--font-size-h2); line-height: 32px; font-weight: var(--font-weight-semibold); color: var(--text-1); }
+.qq__hint { color: var(--text-3); }
 .fn-wait { height: 160px; }
 .fn-legend { margin-bottom: var(--space-2); }
 .fn-swatch { background: var(--chart-1); }
