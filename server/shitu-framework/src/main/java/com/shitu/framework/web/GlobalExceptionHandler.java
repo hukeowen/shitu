@@ -117,6 +117,12 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.fail(ErrorCode.SYS_NOT_FOUND, null, TraceIdFilter.current()));
     }
 
+    /** 对方（浏览器切页、断网）已经断开连接，响应写不出去：不是服务端故障，不记 ERROR，也不再写响应。 */
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public void clientGone(Exception e) {
+        log.debug("client disconnected before the response was written: {}", e.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> unknown(Exception e) {
         log.error("unhandled error", e);
