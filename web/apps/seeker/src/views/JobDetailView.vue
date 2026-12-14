@@ -12,7 +12,7 @@ import MatchWhy from '@/components/MatchWhy.vue'
 import { useApplyFlow } from '@/composables/useApplyFlow'
 import { useJourney } from '@/composables/useJourney'
 import { useMatchSession } from '@/composables/useMatchSession'
-import { dormDetails, factChips, payTag } from '@/utils/facts'
+import { dormDetails, factChips, perkTags } from '@/utils/facts'
 import { fmtSalary, splitLines } from '@/utils/format'
 import { amapLink } from '@/utils/map'
 
@@ -63,7 +63,7 @@ if (!match.outcome) void match.loadLatest().catch(() => undefined)
 
 /** 匹配度、推荐理由、风险提示从结果卡取（详情接口不带） */
 const card = computed(() => match.outcome?.results.find((r) => r.jobId === jobId.value))
-const pay = computed(() => payTag(job.value?.facts, label))
+const perks = computed(() => perkTags(job.value?.facts, label))
 /** 岗位条件标签：事实标签 + 宿舍的具体情况（几人间、空调、独立卫浴） */
 const conditions = computed(() => (job.value ? [...factChips(job.value.facts, label, true), ...dormDetails(job.value)] : []))
 const shiftText = computed(() => (job.value ? label('ShiftType', job.value.facts?.shiftType ?? job.value.shiftType) : ''))
@@ -124,7 +124,7 @@ function onApply() {
           </div>
           <p v-if="subTitle" class="top-sub">{{ subTitle }}</p>
           <p class="salary"><b>{{ fmtSalary(job.salaryMin, job.salaryMax) }}</b><span>元/月（综合）</span></p>
-          <p v-if="pay?.strong" class="perk"><span class="chip-perk" data-testid="pay-tag">{{ pay.text }}</span></p>
+          <p v-if="perks.length" class="perk"><span v-for="t in perks" :key="t" class="chip-perk" data-testid="pay-tag">{{ t }}</span></p>
           <dl class="stats">
             <div><dt>剩余名额</dt><dd :class="{ low: job.quotaRemaining <= 5 }">{{ job.quotaRemaining }}</dd></div>
             <div><dt>班次</dt><dd>{{ shiftText }}</dd></div>
@@ -142,7 +142,7 @@ function onApply() {
           <div class="acard-hd"><h4>薪资与班次</h4></div>
           <dl>
             <div class="kv"><dt>月综合收入</dt><dd>{{ fmtSalary(job.salaryMin, job.salaryMax) }} 元</dd></div>
-            <div v-if="pay" class="kv"><dt>发薪方式</dt><dd>{{ label('PayFrequency', job.facts?.payFrequency) }}</dd></div>
+            <div v-if="job.facts?.payFrequency" class="kv"><dt>发薪方式</dt><dd>{{ label('PayFrequency', job.facts?.payFrequency) }}</dd></div>
             <div v-if="structureText" class="kv"><dt>工资组成</dt><dd>{{ structureText }}</dd></div>
             <div class="kv"><dt>班次</dt><dd>{{ shiftText }}</dd></div>
             <div v-if="job.latestArrival" class="kv"><dt>到岗要求</dt><dd>{{ label('LatestArrival', job.latestArrival) }}</dd></div>

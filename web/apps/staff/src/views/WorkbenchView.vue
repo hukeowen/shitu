@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { errorMessage, isApiError, tenantApi, useDict, type SiteApplication, type SiteApplicationAction, type SiteWorkbench } from '@shitu/api-client'
@@ -15,9 +15,11 @@ import {
   IconQrCode,
   IconShieldCheck,
   IconUsers,
+  IconWallet,
 } from '@shitu/ui-icons'
 import AppActions from '@/components/AppActions.vue'
 import FollowUpCard from '@/components/FollowUpCard.vue'
+import WeekConfirmCard from '@/components/WeekConfirmCard.vue'
 import { useFollowUps } from '@/composables/useFollowUps'
 import { useNow } from '@/composables/useNow'
 import { useAuthStore } from '@/stores/auth'
@@ -160,6 +162,23 @@ const shortest = computed(() => {
   return left.length ? fmtDuration(Math.min(...left)) : null
 })
 
+/**
+ * 快超时的强提醒：有人剩余不足 4 小时时手机震动两下（支持震动的安卓机；苹果浏览器不支持，只有红色提示条）。
+ * 同一个人数只震一次，人数变多才再震，免得每次下拉刷新都震。
+ */
+const BUZZ_KEY = 'shitu.staff.dueBuzz'
+watch(due, (n) => {
+  const last = Number(sessionStorage.getItem(BUZZ_KEY) ?? 0)
+  if (n > last) {
+    try {
+      navigator.vibrate?.([220, 120, 220])
+    } catch {
+      /* 浏览器不允许震动时不处理 */
+    }
+  }
+  sessionStorage.setItem(BUZZ_KEY, String(n))
+})
+
 interface Entry {
   key: string
   title: string
@@ -176,10 +195,12 @@ const entries = computed<Entry[]>(() => [
   { key: 'advance', title: adv.value.title, desc: adv.value.tileDesc, icon: IconBanknote, to: '/advance', count: advTodo.value ?? undefined, open: true },
   { key: 'private', title: '私域待匹配', desc: '24h 内跟进', icon: IconUsers, to: '/reminders?f=private', count: wb.value?.privatePending, open: true },
   { key: 'absence', title: '请假 / 旷工', desc: '按人按日标记', icon: IconClipboardList, to: '/employees', open: true },
+  { key: 'dailypay', title: '日结发放', desc: '多选批量登记', icon: IconWallet, to: '/daily-pay' },
 ])
 
 // ---------- 报名操作 ----------
 const actions = ref<InstanceType<typeof AppActions> | null>(null)
+const weekCard = ref<InstanceType<typeof WeekConfirmCard> | null>(null)
 function onAction(a: SiteApplication, action: SiteApplicationAction) {
   void actions.value?.run(action, a)
 }
@@ -189,6 +210,7 @@ function onDone() {
 }
 async function onPull() {
   blocked.value = {}
+  void weekCard.value?.load()
   await onRefresh()
 }
 </script>
@@ -280,6 +302,9 @@ async function onPull() {
           </div>
           <div v-else class="acard page-state small"><van-loading size="24" /></div>
         </section>
+
+        <!-- 每周在岗确认放在今日待办后面：打开第一眼仍然是最急的待办 -->
+        <WeekConfirmCard v-if="canApps" ref="weekCard" />
 
         <section class="acard more" aria-label="更多事项">
           <div class="acard-hd"><h4>更多事项</h4></div>

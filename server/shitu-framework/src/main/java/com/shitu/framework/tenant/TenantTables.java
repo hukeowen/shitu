@@ -13,7 +13,7 @@ public final class TenantTables {
             "company", "member", "member_project", "client_contract", "project", "channel_code",
             "job", "job_audit",
             "application", "interview_notice", "response_window",
-            "employment", "employment_change_log", "duty_absence", "contract", "resign_request",
+            "employment", "employment_change_log", "duty_absence", "duty_week_confirm", "daily_pay", "contract", "resign_request",
             "roster_batch", "roster_row",
             "broker_case", "ai_report", "broker_recommendation", "kb_entry", "kb_query_log",
             "stock_base", "billing_daily", "company_fee_daily", "monthly_bill", "bill_dispute", "bill_payment", "application_cancel_request", "company_payee", "bill_receivable_payout",

@@ -8,7 +8,7 @@ import MatchWhy from '@/components/MatchWhy.vue'
 import { useMatchSession } from '@/composables/useMatchSession'
 import { useQuizEdit } from '@/composables/useQuizEdit'
 import { useChannelStore } from '@/stores/channel'
-import { factChips, payTag } from '@/utils/facts'
+import { factChips, perkTags } from '@/utils/facts'
 import { fmtSalary } from '@/utils/format'
 
 /**
@@ -70,7 +70,7 @@ function goLogin() {
           <span v-if="j.matchLevel" class="status-tag" :class="{ 'status-tag--info': j.matchLevel === 'HIGH' }" data-testid="match-level">{{ label('MatchLevel', j.matchLevel) }}</span>
         </div>
         <p class="salary"><b>{{ fmtSalary(j.salaryMin, j.salaryMax) }}</b><span>元/月（综合）</span></p>
-        <p v-if="payTag(j.facts, label)?.strong" class="perk"><span class="chip-perk" data-testid="pay-tag">{{ payTag(j.facts, label)?.text }}</span></p>
+        <p v-if="perkTags(j.facts, label).length" class="perk"><span v-for="t in perkTags(j.facts, label)" :key="t" class="chip-perk" data-testid="pay-tag">{{ t }}</span></p>
         <ul v-if="factChips(j.facts, label).length" class="chips">
           <li v-for="c in factChips(j.facts, label)" :key="c" class="chip">{{ c }}</li>
         </ul>

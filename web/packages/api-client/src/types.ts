@@ -1003,6 +1003,74 @@ export interface AbsenceBatchResult {
   skipped: { employmentId: string; date: string; reason: string }[]
 }
 
+/** 每周在岗确认（D-67）：一周的在岗情况与确认状态 */
+export interface DutyWeek {
+  weekStart: string
+  weekEnd: string
+  /** 是不是本周（否则是上周） */
+  current: boolean
+  headcount: number
+  absenceDays: number
+  /** 这一周所有有人在职的项目都确认过了 */
+  confirmed: boolean
+  projects: { projectId: string; projectName: string; headcount: number; confirmedAt?: string | null; confirmedByName?: string | null }[]
+  /** 这一周标了请假 / 旷工的人 */
+  exceptions: { employmentId: string; name: string; employeeNo?: string | null; projectName: string; days: { date: string; type: 'LEAVE' | 'ABSENT' }[] }[]
+}
+
+/** 日结发放名单里的一个人（D-68） */
+export interface DailyPayRow {
+  employmentId: string
+  name: string
+  employeeNo?: string | null
+  projectId: string
+  projectName: string
+  jobTitle?: string | null
+  /** 岗位的发薪方式是日结 */
+  dailyJob: boolean
+  startDate: string
+  endDate?: string | null
+  /** 这一天的状态 */
+  state: 'ON_DUTY' | 'LEAVE' | 'ABSENT'
+  /** 有值 = 这天不能登记，原因 */
+  blockReason?: string | null
+  /** 要留意的异常：已离职、已申请离职、本月请假旷工多 */
+  warnings: string[]
+  absenceDaysThisMonth: number
+  /** 这天已经登记过的那一笔 */
+  payId?: string | null
+  paidAmount?: number | null
+  paidByName?: string | null
+  paidAt?: string | null
+  canVoid: boolean
+}
+
+export interface DailyPayRoster {
+  date: string
+  /** 最早能补登记到哪天 */
+  minDate: string
+  /** 单人单日金额上限（元） */
+  maxAmount: number
+  rows: DailyPayRow[]
+}
+
+export interface DailyPayBatchResult {
+  paid: number
+  total: number
+  skipped: { employmentId: string; reason: string }[]
+}
+
+/** 求职者看到的日结记录 */
+export interface MyDailyPay {
+  payId: string
+  workDate: string
+  amount: number
+  companyName: string
+  projectName: string
+  status: 'PAID' | 'VOIDED'
+  createdAt: string
+}
+
 export interface DutyAbsenceView {
   id: number
   employmentId: string

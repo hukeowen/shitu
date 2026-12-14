@@ -1,6 +1,6 @@
 // 手机两端追加的界面验收流程：求职者端（/）和驻场端（/staff/）。由 e2e.mjs 自动加载，写法和约定同 e2e.mjs。
 // 运行顺序就是下面的书写顺序：
-//   mack → mhire → mabsence → mabsbatch → mcancel → mrematch → mnoshow → mincident → madvreject → madvpass → mstaffme → mnotice
+//   mack → mhire → mabsence → mabsbatch → mweek → mdailypay → mcancel → mrematch → mnoshow → mincident → madvreject → madvpass → mstaffme → mnotice
 //   → mkyc → mask → mcomplaint → mresume → mpayappeal → mtour → mlogout
 // 求职者都是流程自己用 registerAndApply 新注册的（姓名「验收××」，走第一家演示公司的渠道码）；
 // 预支和工资申诉用不了新人（要在岗满 7 天、要有工资条），和 e2e.mjs 的 advance / payroll 一样借用演示公司的在岗员工。
@@ -407,6 +407,93 @@ export default (h) => {
         expectDb(`SELECT GROUP_CONCAT(absence_type) FROM duty_absence WHERE employment_id = '${e.employmentId}'`, 'LEAVE')
       }
       sql(`DELETE FROM duty_absence WHERE ${today}`)
+    },
+
+    /**
+     * 每周在岗确认（D-67）：驻场工作台上「本周在岗确认」卡片，一键确认，确认框写明人数和后果；确认后卡片收成一行「本周在岗已确认」。先跑 mhire（或 hire）。
+     * 接口：GET /tenant/duty/weeks、POST /tenant/duty/weeks/confirm
+     */
+    async mweek() {
+      const ui = h.ui
+      const e = hired()
+      const { site } = staffOf(e.companyId, e.projectId)
+      const where = `company_id = '${e.companyId}' AND week_start >= CURDATE() - INTERVAL 13 DAY`
+      sql(`DELETE FROM duty_week_confirm WHERE ${where}`)
+      await h.loginStaff(site.phone)
+      await ui.see('今日待办')
+      // 上周没确认的排在前面：有就先确认上周，再确认本周
+      for (let i = 0; i < 2; i++) {
+        const title = await ui.ev(`document.querySelector('[data-testid="week-confirm"] h3')?.innerText ?? ''`)
+        if (!title) break
+        await ui.see('人在职')
+        await ui.clickSel('[data-testid="week-confirm-go"]')
+        await ui.see('在岗天数关系到预支和计费')
+        if (process.env.E2E_SHOTS) await ui.shot('/tmp/wk-' + i + '.png')
+        await ui.clickSel('.van-dialog__confirm')
+        await ui.see(/已确认 \d+ 人/)
+        await ui.sleep(1200)
+        if (title.includes('本周')) break
+      }
+      await ui.see('本周在岗已确认')
+      const n = num(`SELECT COUNT(*) FROM duty_week_confirm WHERE project_id = '${e.projectId}' AND week_start = CURDATE() - INTERVAL WEEKDAY(CURDATE()) DAY AND headcount >= 1`)
+      if (n !== 1) throw new Error('本周确认没有落库')
+      sql(`DELETE FROM duty_week_confirm WHERE ${where}`)
+    },
+
+    /**
+     * 日结发放登记（D-68）：驻场进「日结发放」→ 先填统一金额 → 勾人（金额自动带上）→ 登记，确认框写明合计和「平台不代发」；
+     * 员工本人在「我的工资」里看到这笔；驻场撤销后状态变已撤销。先跑 mhire（或 hire）。
+     * 接口：GET /tenant/daily-pay/roster、POST /tenant/daily-pay/batch、POST /tenant/daily-pay/{id}/void、GET /seeker/daily-pays
+     */
+    async mdailypay() {
+      const ui = h.ui
+      const e = hired()
+      const { site } = staffOf(e.companyId, e.projectId)
+      const mine = `employment_id = '${e.employmentId}' AND work_date = CURDATE()`
+      sql(`DELETE FROM daily_pay WHERE employment_id = '${e.employmentId}'`)
+      sql(`DELETE FROM duty_absence WHERE employment_id = '${e.employmentId}' AND absence_date = CURDATE()`)
+      await h.loginStaff(site.phone)
+      await ui.click('日结发放')
+      await ui.see('发哪天的工钱')
+      await ui.see('今天')
+      // 有日结岗位时默认只看日结岗位的人：切到全部
+      if (await ui.ev(`!!document.querySelector('.seg button:last-child')`)) await ui.clickSel('.seg button:last-child')
+      const row = `[data-testid="dp-row-${e.no}"]`
+      await ui.clickSel('[data-testid="dp-unified"]')
+      await ui.fill('如 180', '180')
+      await ui.clickSel(row + ' .row-hd')
+      await ui.see('已选 1 人')
+      const amt = await ui.ev(`document.querySelector(${JSON.stringify(row + ' .amt-in')})?.value ?? ''`)
+      if (amt !== '180') throw new Error('勾人后没有带上统一金额：' + amt)
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/dp-1.png')
+      await ui.clickSel('[data-testid="dp-submit"]')
+      await ui.see('请确认钱已经发到本人手里')
+      await ui.see('¥180.00')
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/dp-2.png')
+      await ui.clickSel('.van-dialog__confirm')
+      await ui.see('已登记 1 人')
+      expectDb(`SELECT CONCAT(amount, '|', status) FROM daily_pay WHERE ${mine}`, '180.00|PAID')
+      await ui.see('这天已登记')
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/dp-3.png')
+      // 标了旷工的人勾不上：给同一个人标今天旷工后刷新，这一行写明原因（已登记的那笔不受影响）
+      // 员工本人：我的工资里有这笔日结
+      await h.loginSeeker(e.phone)
+      await ui.goto('/payslips')
+      await ui.see('日结工钱')
+      await ui.see('¥180.00')
+      await ui.see('已发')
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/dp-4.png')
+      // 驻场撤销
+      await h.loginStaff(site.phone)
+      await ui.goto('/staff/daily-pay')
+      await ui.see('这天已登记')
+      await ui.click('撤销', { within: e.no })
+      await ui.see('撤销这笔登记')
+      await ui.fill('如：金额填错', '验收撤销 ' + tail())
+      await ui.click('确认撤销')
+      await ui.see('已撤销')
+      expectDb(`SELECT status FROM daily_pay WHERE employment_id = '${e.employmentId}' AND work_date = CURDATE()`, 'VOIDED')
+      sql(`DELETE FROM daily_pay WHERE employment_id = '${e.employmentId}'`)
     },
 
     /**

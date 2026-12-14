@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useDict, type MatchResultCard } from '@shitu/api-client'
 import { IconBuildingComplex, IconMapPin, IconUsers } from '@shitu/ui-icons'
 import MatchWhy from '@/components/MatchWhy.vue'
-import { factChips, payTag } from '@/utils/facts'
+import { factChips, perkTags } from '@/utils/facts'
 import { fmtSalary } from '@/utils/format'
 
 /**
@@ -16,7 +16,7 @@ const props = defineProps<{ job: MatchResultCard; top?: boolean; viewOnly?: bool
 const emit = defineEmits<{ open: [jobId: string] }>()
 const { label } = useDict()
 
-const pay = computed(() => payTag(props.job.facts, label))
+const perks = computed(() => perkTags(props.job.facts, label))
 const chips = computed(() => factChips(props.job.facts, label))
 const notes = computed(() => (props.job.defaultNotes ?? []).filter((n) => !(props.hideNotes ?? []).includes(n)))
 </script>
@@ -29,7 +29,7 @@ const notes = computed(() => (props.job.defaultNotes ?? []).filter((n) => !(prop
     </div>
     <!-- 每张卡都带「（综合）」：后端校验文案把岗位薪资叫「月综合薪资」（JobService） -->
     <p class="salary"><b>{{ fmtSalary(job.salaryMin, job.salaryMax) }}</b><span>元/月（综合）</span></p>
-    <p v-if="pay?.strong" class="perk"><span class="chip-perk" data-testid="pay-tag">{{ pay.text }}</span></p>
+    <p v-if="perks.length" class="perk"><span v-for="t in perks" :key="t" class="chip-perk" data-testid="pay-tag">{{ t }}</span></p>
     <ul v-if="chips.length" class="chips">
       <li v-for="c in chips" :key="c" class="chip">{{ c }}</li>
     </ul>

@@ -251,6 +251,63 @@ class Sprint3FlowIT extends FlowItSupport {
         assertThat(code(call(post("/api/v1/tenant/employments/absences/batch"), c.pm(),
                 Map.of("employmentIds", List.of(), "dates", List.of(d0), "type", "LEAVE")))).isEqualTo("SYS_4000");
 
+        // 每周在岗确认（D-67）：一键确认本周；确认后本周显示已确认，请假的人列在例外里
+        String monday = LocalDate.now().with(java.time.DayOfWeek.MONDAY).toString();
+        JsonNode weeks = data(call(get("/api/v1/tenant/duty/weeks"), c.pm(), null));
+        assertThat(weeks).hasSize(2);
+        assertThat(weeks.get(1).get("current").asBoolean()).isTrue();
+        assertThat(weeks.get(1).get("headcount").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(weeks.get(1).get("exceptions").toString()).contains(empId);
+        assertThat(code(call(post("/api/v1/tenant/duty/weeks/confirm"), c.pm(), Map.of("weekStart", LocalDate.now().minusDays(30).toString()))))
+                .isEqualTo("SYS_4000");
+        assertThat(data(call(post("/api/v1/tenant/duty/weeks/confirm"), c.pm(), Map.of("weekStart", monday))).get("projects").asInt())
+                .isGreaterThanOrEqualTo(1);
+        JsonNode thisWeek = data(call(get("/api/v1/tenant/duty/weeks"), c.pm(), null)).get(1);
+        assertThat(thisWeek.get("confirmed").asBoolean()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT absence_days FROM duty_week_confirm WHERE project_id = ? AND week_start = ?", Integer.class,
+                c.projectId2(), monday)).isGreaterThanOrEqualTo(1);
+        // 再点一次只是刷新快照，不会多出一行
+        data(call(post("/api/v1/tenant/duty/weeks/confirm"), c.pm(), Map.of("weekStart", monday)));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM duty_week_confirm WHERE project_id = ? AND week_start = ?", Integer.class,
+                c.projectId2(), monday)).isEqualTo(1);
+
+        // 日结发放登记（D-68）：今天标了请假的人登记不上；撤掉请假后登记成功、本人能看到；重复登记跳过；撤销后可以重登
+        Map<String, Object> payToday = Map.of("date", d0, "items", List.of(Map.of("employmentId", empId, "amount", 180.5)), "remark", "夜班");
+        JsonNode roster = data(call(get("/api/v1/tenant/daily-pay/roster?date=" + d0), c.pm(), null));
+        JsonNode rosterMe = find(roster.get("rows"), "employmentId", empId);
+        assertThat(rosterMe.get("state").asText()).isEqualTo("LEAVE");
+        assertThat(rosterMe.get("blockReason").asText()).isEqualTo("这天标了请假");
+        JsonNode pay = data(call(post("/api/v1/tenant/daily-pay/batch"), c.pm(), payToday));
+        assertThat(pay.get("paid").asInt()).isZero();
+        assertThat(pay.get("skipped").get(0).get("reason").asText()).isEqualTo("这天标了请假");
+        data(call(put("/api/v1/tenant/employments/" + empId + "/absences"), c.pm(), Map.of("date", d0)));
+        pay = data(call(post("/api/v1/tenant/daily-pay/batch"), c.pm(), payToday));
+        assertThat(pay.get("paid").asInt()).isEqualTo(1);
+        assertThat(pay.get("total").decimalValue()).isEqualByComparingTo("180.5");
+        assertThat(data(call(post("/api/v1/tenant/daily-pay/batch"), c.pm(), payToday)).get("skipped").get(0).get("reason").asText())
+                .isEqualTo("这天已经登记过");
+        assertThat(code(call(post("/api/v1/tenant/daily-pay/batch"), c.pm(),
+                Map.of("date", d0, "items", List.of(Map.of("employmentId", empId, "amount", 0)))))).isEqualTo("SYS_4000");
+        assertThat(code(call(post("/api/v1/tenant/daily-pay/batch"), c.pm(),
+                Map.of("date", d0, "items", List.of(Map.of("employmentId", empId, "amount", 99999)))))).isEqualTo("SYS_4000");
+        assertThat(code(call(post("/api/v1/tenant/daily-pay/batch"), c.pm(),
+                Map.of("date", far, "items", List.of(Map.of("employmentId", empId, "amount", 100)))))).isEqualTo("SYS_4000");
+        JsonNode mine = data(call(get("/api/v1/seeker/daily-pays"), sA, null));
+        assertThat(mine.get(0).get("amount").decimalValue()).isEqualByComparingTo("180.5");
+        assertThat(mine.get(0).get("status").asText()).isEqualTo("PAID");
+        String payId = mine.get(0).get("payId").asText();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type = 'SEEKER_NOTICE' AND aggregate_id = ?",
+                Integer.class, payId)).isEqualTo(1);
+        rosterMe = find(data(call(get("/api/v1/tenant/daily-pay/roster?date=" + d0), c.pm(), null)).get("rows"), "employmentId", empId);
+        assertThat(rosterMe.get("payId").asText()).isEqualTo(payId);
+        assertThat(rosterMe.get("canVoid").asBoolean()).isTrue();
+        assertThat(code(call(post("/api/v1/tenant/daily-pay/" + payId + "/void"), c.pm(), Map.of("reason", " ")))).isEqualTo("SYS_4000");
+        data(call(post("/api/v1/tenant/daily-pay/" + payId + "/void"), c.pm(), Map.of("reason", "金额填错")));
+        assertThat(code(call(post("/api/v1/tenant/daily-pay/" + payId + "/void"), c.pm(), Map.of("reason", "再撤一次")))).isEqualTo("SYS_4090");
+        assertThat(data(call(post("/api/v1/tenant/daily-pay/batch"), c.pm(), payToday)).get("paid").asInt()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM daily_pay WHERE employment_id = ? AND work_date = ?", Integer.class, empId, d0))
+                .as("撤销的一条留痕 + 重新登记的一条").isEqualTo(2);
+
         // ---------------------------------------------------------------- 5. 24h 窗口内的跟进提醒（J-03）
         jdbc.update("UPDATE follow_up_reminder SET remind_at = ? WHERE status = 'PLANNED' AND window_id = "
                 + "(SELECT id FROM response_window WHERE user_id = ? AND status = 'OPEN') ORDER BY round_no LIMIT 1",

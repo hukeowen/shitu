@@ -69,6 +69,10 @@ import type {
   StaffRow,
   AbsenceBatchResult,
   DutyAbsenceView,
+  DutyWeek,
+  DailyPayRoster,
+  DailyPayBatchResult,
+  MyDailyPay,
   MyWork,
   BrokerCaseRow,
   BrokerReport,
@@ -242,6 +246,8 @@ export const seekerApi = {
   debtLog: () => get<DebtLogEntry[]>('/seeker/advance/debt-log'),
   /** 工资条（C-701） */
   payslips: () => get<Payslip[]>('/seeker/payslips'),
+  /** 驻场给我登记的日结工钱（近 90 天） */
+  dailyPays: () => get<MyDailyPay[]>('/seeker/daily-pays'),
   /** 最近一张经纪人工单进度（C-305），没有返回空 */
   brokerCase: () => get<BrokerProgress | null>('/seeker/broker-case'),
   /** 我的台账（C-506） */
@@ -390,6 +396,15 @@ export const tenantApi = {
     post<AbsenceBatchResult>('/tenant/employments/absences/batch', { employmentIds, dates, type, remark }),
   absences: (employmentId: string, from: string, to: string) =>
     get<DutyAbsenceView[]>(`/tenant/employments/${employmentId}/absences`, { from, to }),
+
+  /** 每周在岗确认（D-67）：上周、本周（上周在前） */
+  dutyWeeks: () => get<DutyWeek[]>('/tenant/duty/weeks'),
+  confirmDutyWeek: (weekStart: string) => post<{ projects: number; headcount: number }>('/tenant/duty/weeks/confirm', { weekStart }),
+  /** 日结发放登记（D-68） */
+  dailyPayRoster: (date?: string) => get<DailyPayRoster>('/tenant/daily-pay/roster', { date }),
+  dailyPayBatch: (date: string, items: { employmentId: string; amount: number }[], remark?: string) =>
+    post<DailyPayBatchResult>('/tenant/daily-pay/batch', { date, items, remark }),
+  voidDailyPay: (payId: string, reason: string) => post<void>(`/tenant/daily-pay/${payId}/void`, { reason }),
 
   /** 流转池（T-201）：status 不传 = 未结工单 */
   brokerCases: (status?: string) => get<BrokerCaseRow[]>('/tenant/broker/cases', { status }),
