@@ -82,6 +82,56 @@ public class TenantAdvanceController {
         return ApiResponse.ok(null);
     }
 
+    public record BatchIdsRequest(@jakarta.validation.constraints.NotEmpty(message = "请选择预支申请")
+                                  @jakarta.validation.constraints.Size(max = 50, message = "一次最多处理 50 条") List<String> advanceIds) {
+    }
+
+    public record BatchItem(String advanceId, boolean ok, String message) {
+    }
+
+    public record BatchResult(int succeeded, int failed, List<BatchItem> items) {
+    }
+
+    /**
+     * 批量初审通过（D-71）：只给驻场初审用，终审和拨款仍然一笔一笔办。
+     * 有任何异常提醒的（旷工、离职、欠款等）不能批量，必须点开单独核对——批量只省「没问题的人」的重复点击。
+     */
+    @Operation(summary = "驻场批量初审通过（最多 50 条；有异常提醒的必须单独审核；逐条返回结果）")
+    @PreAuthorize("hasRole('SITE')")
+    @PostMapping("/advances/batch/site-approve")
+    public ApiResponse<BatchResult> batchSiteApprove(@Valid @RequestBody BatchIdsRequest req) {
+        AuthPrincipal p = CurrentUser.get();
+        DataScope.Scope s = scope.of(p);
+        Map<String, AdvanceService.AdvanceRow> rows = new java.util.HashMap<>();
+        for (AdvanceService.AdvanceRow r : advances.forTenant(p, s.projectIds(), s.all(), null)) {
+            rows.put(r.advanceId(), r);
+        }
+        List<BatchItem> items = new java.util.ArrayList<>();
+        int ok = 0;
+        for (String id : new java.util.LinkedHashSet<>(req.advanceIds())) {
+            AdvanceService.AdvanceRow r = rows.get(id);
+            String why = null;
+            if (r == null) {
+                why = "找不到这笔申请";
+            } else if (!r.allowedActions().contains("SITE_APPROVE")) {
+                why = "这笔已经不在待初审";
+            } else if (r.check() != null && (r.check().blocking() || !r.check().warnings().isEmpty())) {
+                why = "有异常提醒，请点开单独审核";
+            } else {
+                try {
+                    advances.siteReview(p, id, true, null);
+                } catch (com.shitu.common.exception.BizException e) {
+                    why = e.getMessage();
+                }
+            }
+            items.add(new BatchItem(id, why == null, why));
+            if (why == null) {
+                ok++;
+            }
+        }
+        return ApiResponse.ok(new BatchResult(ok, items.size() - ok, items));
+    }
+
     @Operation(summary = "项目经理终审")
     @PreAuthorize("hasRole('PM')")
     @PostMapping("/advances/{id}/pm-review")

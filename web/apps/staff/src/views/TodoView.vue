@@ -201,13 +201,15 @@ function onDone() {
   reset()
 }
 
-// ---------- 批量知悉 / 批量到厂确认 ----------
+// ---------- 批量知悉 / 批量到厂确认 / 批量面试通过 ----------
 /** 一次最多处理的人数（后端同口径） */
 const BATCH_MAX = 50
-type BatchAction = 'ACKNOWLEDGE' | 'ARRIVE'
+type BatchAction = 'ACKNOWLEDGE' | 'ARRIVE' | 'PASS'
+const BATCH_VERB: Record<BatchAction, string> = { ACKNOWLEDGE: '知悉推送', ARRIVE: '到厂确认', PASS: '标记面试通过' }
 const BATCH: Partial<Record<TabKey, { action: BatchAction; label: string }>> = {
   ack: { action: 'ACKNOWLEDGE', label: '批量知悉' },
   interview: { action: 'ARRIVE', label: '批量到厂确认' },
+  arrived: { action: 'PASS', label: '批量面试通过' },
 }
 const batch = computed(() => BATCH[tab.value] ?? null)
 /** 选择模式：卡片出勾选框，点卡片是勾选而不是进详情 */
@@ -234,7 +236,7 @@ function onToggle(a: SiteApplication) {
   if (!b) return
   const id = a.applicationId
   if (picked.value.includes(id)) picked.value = picked.value.filter((x) => x !== id)
-  else if (!eligible(a)) showToast(`${a.seekerName} 当前不能${b.action === 'ARRIVE' ? '到厂确认' : '知悉推送'}`)
+  else if (!eligible(a)) showToast(`${a.seekerName} 当前不能${BATCH_VERB[b.action]}`)
   else if (picked.value.length >= BATCH_MAX) showToast(`一次最多选择 ${BATCH_MAX} 人`)
   else picked.value = [...picked.value, id]
 }
@@ -326,6 +328,7 @@ const showBack = computed(() => route.meta.tabbar !== true)
         <p v-else-if="tab === 'confirm' && rows.length" class="note">
           面试通过后须在 <b>24 小时</b>内完成入职确权并发起电子签约；求职者签署完成即「已入职在岗」。
         </p>
+        <p v-else-if="tab === 'arrived' && selecting" class="note">批量只能标「面试通过」。没通过的要写原因，请退出批量后一个一个标。</p>
         <p v-if="tab !== 'confirm' && buckets?.truncated" class="list-end">待面试报名超过 500 人，仅显示最紧急的一部分，可按项目筛选查看</p>
         <ApplicationCard
           v-for="a in rows"

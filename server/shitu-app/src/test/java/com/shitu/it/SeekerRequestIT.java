@@ -212,6 +212,16 @@ class SeekerRequestIT extends FlowItSupport {
         assertThat(code(call(post("/api/v1/tenant/applications/batch/arrive"), c.site(),
                 Map.of("applicationIds", java.util.Collections.nCopies(51, a1))))).isNotEqualTo("0");
         assertThat(status(post("/api/v1/tenant/applications/batch/arrive"), c.owner(), Map.of("applicationIds", java.util.List.of(a1)))).isEqualTo(403);
+
+        // 批量面试通过：a1、a2 通过进待确权，已取消的 a3 逐条说明原因；老板无权限
+        assertThat(status(post("/api/v1/tenant/applications/batch/pass"), c.owner(), Map.of("applicationIds", java.util.List.of(a1)))).isEqualTo(403);
+        JsonNode passed = data(call(post("/api/v1/tenant/applications/batch/pass"), c.site(), Map.of("applicationIds", java.util.List.of(a1, a2, a3))));
+        assertThat(passed.get("succeeded").asInt()).isEqualTo(2);
+        assertThat(passed.get("failed").asInt()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM application WHERE application_id IN (?, ?) AND status = 'PENDING_CONFIRM'",
+                Integer.class, a1, a2)).isEqualTo(2);
+        JsonNode again = data(call(post("/api/v1/tenant/applications/batch/pass"), c.site(), Map.of("applicationIds", java.util.List.of(a1))));
+        assertThat(again.get("failed").asInt()).as("已经通过的不能重复通过").isEqualTo(1);
     }
 
     /** 报名 → 通过 → 确权 → 模拟签约回调 → 在岗。 */

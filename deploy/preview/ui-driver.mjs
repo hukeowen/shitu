@@ -84,6 +84,9 @@ export async function connect() {
     await send('Page.navigate', { url: ORIGIN + '/404-blank' }); await sleep(300)
     await ui.ev('try { localStorage.clear(); sessionStorage.clear() } catch (e) {}')
     await send('Network.clearBrowserCookies')
+    // 上一个身份的页面可能正好在续期登录，清完又把登录态写回去；离开站点后再整站清一次
+    await send('Page.navigate', { url: 'about:blank' }); await sleep(200)
+    try { await send('Storage.clearDataForOrigin', { origin: ORIGIN, storageTypes: 'local_storage,session_storage,cookies' }) } catch (e) { /* 老版本浏览器没有这个命令就算了 */ }
     // 每个身份一个模拟来源地址，免得同一地址短信发多了每次都要图形验证
     if (!opt.sameIp) await send('Network.setExtraHTTPHeaders', { headers: { 'X-Forwarded-For': `36.${1 + Math.floor(Math.random() * 200)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}` } })
     await ui.viewport(kind)

@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * 驻场批量操作：一批人同一场面试时一次知悉、一次到厂确认。逐条调用单条操作的同一套业务逻辑（各自独立事务），
+ * 驻场批量操作：一批人同一场面试时一次知悉、一次到厂确认、一次录面试通过。逐条调用单条操作的同一套业务逻辑（各自独立事务），
  * 某一条不满足条件只影响它自己，返回里逐条说明成功或失败原因。
  */
 @Tag(name = "驻场端 · 批量操作")
@@ -68,6 +68,14 @@ public class TenantBatchController {
     public ApiResponse<Result> arrive(@Valid @RequestBody IdsRequest req) {
         AuthPrincipal p = CurrentUser.get();
         return ApiResponse.ok(each(req.applicationIds(), id -> onboarding.arrive(p, id)));
+    }
+
+    @Operation(summary = "批量面试通过（最多 50 条；逐条返回结果）。未通过必须逐个填原因，不做批量")
+    @PreAuthorize("hasAnyRole('SITE','PM')")
+    @PostMapping("/pass")
+    public ApiResponse<Result> pass(@Valid @RequestBody IdsRequest req) {
+        AuthPrincipal p = CurrentUser.get();
+        return ApiResponse.ok(each(req.applicationIds(), id -> onboarding.interviewResult(p, id, true, null)));
     }
 
     @Operation(summary = "批量知悉并推送同一场面试信息（最多 50 条；逐条返回结果）")

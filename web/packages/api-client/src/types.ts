@@ -909,7 +909,14 @@ export interface ApplicationBatchItem {
   message?: string
 }
 
-/** 批量知悉 / 批量到厂确认的结果：逐个报名执行，单个失败不影响其他 */
+/** 批量初审通过预支的结果（D-71）：有异常提醒的不会被批量通过，逐笔说明原因 */
+export interface AdvanceBatchResult {
+  succeeded: number
+  failed: number
+  items: { advanceId: string; ok: boolean; message?: string | null }[]
+}
+
+/** 批量知悉 / 批量到厂确认 / 批量面试通过的结果：逐个报名执行，单个失败不影响其他 */
 export interface ApplicationBatchResult {
   succeeded: number
   failed: number

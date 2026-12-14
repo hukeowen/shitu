@@ -60,6 +60,7 @@ import type {
   SiteWorkbench,
   AcknowledgeRequest,
   BatchAcknowledgeRequest,
+  AdvanceBatchResult,
   ApplicationBatchResult,
   MatchSnapshot,
   BillDispute,
@@ -372,6 +373,8 @@ export const tenantApi = {
   arrive: (applicationId: string) => post<SiteApplication>(`/tenant/applications/${applicationId}/arrive`),
   /** 批量到厂确认（1–50 个报名；逐个执行，单个失败不影响其他） */
   batchArrive: (applicationIds: string[]) => post<ApplicationBatchResult>('/tenant/applications/batch/arrive', { applicationIds }),
+  /** 批量面试通过（最多 50 人）；未通过必须逐个填原因，没有批量 */
+  batchPass: (applicationIds: string[]) => post<ApplicationBatchResult>('/tenant/applications/batch/pass', { applicationIds }),
   /** 面试结果：未通过必须填 remark（LC_4004） */
   interviewResult: (applicationId: string, pass: boolean, remark?: string) =>
     post<void>(`/tenant/applications/${applicationId}/result`, { pass, remark }),
@@ -461,6 +464,8 @@ export const tenantApi = {
   pmReviewAdvance: (id: string, approve: boolean, opinion?: string) =>
     post<void>(`/tenant/advances/${id}/pm-review`, { approve, opinion }),
   payoutAdvance: (id: string) => post<void>(`/tenant/advances/${id}/payout`),
+  /** 驻场批量初审通过（最多 50 笔）：只处理没有异常提醒的，其余逐笔返回原因 */
+  batchSiteApproveAdvances: (advanceIds: string[]) => post<AdvanceBatchResult>('/tenant/advances/batch/site-approve', { advanceIds }),
   /** 工资表导入（.xlsx：手机号、工号、应发、社保、个税、其他扣款），month：YYYY-MM */
   importPayroll: (file: File, month: string) => upload<PayrollBatchResult>('/tenant/payroll/import', file, { month }),
   payrollBatches: () => get<PayrollBatch[]>('/tenant/payroll/batches'),

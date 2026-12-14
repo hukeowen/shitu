@@ -118,9 +118,18 @@ class Sprint5AdvanceIT extends FlowItSupport {
         assertThat(chk.get("warnings").toString()).contains("离职申请").contains("旷工");
         assertThat(code(call(post("/api/v1/tenant/advances/" + a2 + "/site-review"), c.site(), Map.of("approve", true))))
                 .as("有待审离职申请时不能通过").isEqualTo("SYS_4090");
+        // 批量初审通过（D-71）：有异常提醒的不能批量；只有驻场能用；没问题的一次通过
+        JsonNode blockedBatch = data(call(post("/api/v1/tenant/advances/batch/site-approve"), c.site(), Map.of("advanceIds", java.util.List.of(a2, "YZT0"))));
+        assertThat(blockedBatch.get("succeeded").asInt()).isZero();
+        assertThat(blockedBatch.get("items").toString()).contains("有异常提醒，请点开单独审核").contains("找不到这笔申请");
+        assertThat(status(post("/api/v1/tenant/advances/batch/site-approve"), c.pm(), Map.of("advanceIds", java.util.List.of(a2)))).isEqualTo(403);
         jdbc.update("DELETE FROM resign_request WHERE user_id = ? AND status = 'PENDING'", uid);
         jdbc.update("DELETE FROM duty_absence WHERE employment_id = ? AND marked_by = 'IT'", empId);
-        data(call(post("/api/v1/tenant/advances/" + a2 + "/site-review"), c.site(), Map.of("approve", true)));
+        JsonNode okBatch = data(call(post("/api/v1/tenant/advances/batch/site-approve"), c.site(), Map.of("advanceIds", java.util.List.of(a2))));
+        assertThat(okBatch.get("items").toString()).as("没有异常的可以批量初审通过").contains("\"ok\":true");
+        assertThat(jdbc.queryForObject("SELECT status FROM advance_request WHERE advance_id = ?", String.class, a2)).isEqualTo("SITE_APPROVED");
+        assertThat(data(call(post("/api/v1/tenant/advances/batch/site-approve"), c.site(), Map.of("advanceIds", java.util.List.of(a2)))).get("items").toString())
+                .contains("这笔已经不在待初审");
         data(call(post("/api/v1/tenant/advances/" + a2 + "/pm-review"), c.pm(), Map.of("approve", true)));
         data(call(post("/api/v1/tenant/advances/" + a2 + "/payout"), c.pm(), null));
         assertThat(debt(uid)).isEqualByComparingTo("500.00");

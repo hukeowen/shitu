@@ -15,7 +15,7 @@ import { splitActions } from '@/utils/actions'
  * 批量（待办清单）：runBatch('ACKNOWLEDGE' | 'ARRIVE', apps)。批量知悉用同一个知悉表单，批量到厂是一个确认框；
  * 后端逐个执行，成功的轻提示，没成功的人和原因列在结果弹窗里，页面收到 batchDone 后刷新。
  */
-type BatchAction = 'ACKNOWLEDGE' | 'ARRIVE'
+type BatchAction = 'ACKNOWLEDGE' | 'ARRIVE' | 'PASS'
 const emit = defineEmits<{
   batchDone: [action: BatchAction, result: ApplicationBatchResult]
   done: [action: SiteApplicationAction, app: SiteApplication | null]
@@ -158,14 +158,14 @@ async function run(action: SiteApplicationAction, app: SiteApplication) {
 }
 
 // ---------- 批量 ----------
-const BATCH_LABEL: Record<BatchAction, string> = { ACKNOWLEDGE: '批量知悉', ARRIVE: '批量到厂确认' }
+const BATCH_LABEL: Record<BatchAction, string> = { ACKNOWLEDGE: '批量知悉', ARRIVE: '批量到厂确认', PASS: '批量面试通过' }
 const failShow = ref(false)
 const fail = shallowRef<{ action: BatchAction; succeeded: number; rows: { applicationId: string; name: string; job: string; reason: string }[] } | null>(null)
 
 /** 批量接口返回后：成功的轻提示，没成功的逐个列出原因，通知页面刷新 */
 function finishBatch(action: BatchAction, r: ApplicationBatchResult) {
   const apps = batchApps.value
-  if (r.succeeded > 0) showSuccessToast(action === 'ACKNOWLEDGE' ? `已为 ${r.succeeded} 人推送面试信息` : `已确认 ${r.succeeded} 人到厂`)
+  if (r.succeeded > 0) showSuccessToast(action === 'ACKNOWLEDGE' ? `已为 ${r.succeeded} 人推送面试信息` : action === 'PASS' ? `已标记 ${r.succeeded} 人面试通过` : `已确认 ${r.succeeded} 人到厂`)
   const bad = r.items.filter((i) => !i.ok)
   if (bad.length) {
     fail.value = {
@@ -195,6 +195,13 @@ async function runBatch(action: BatchAction, apps: SiteApplication[]) {
   // 「张*、李*、王* 等 30 人」 / 「张*、李* 共 2 人」
   const names = apps.slice(0, 3).map((a) => a.seekerName).join('、') + (n > 3 ? ` 等 ${n} 人` : ` 共 ${n} 人`)
   const out: { result?: ApplicationBatchResult } = {}
+  if (action === 'PASS') {
+    const passed = await confirmThen('批量面试通过', `确认 ${names}面试通过？通过后进入「待确权」，请在 24 小时内完成入职确权与签约。没通过的人不要选在里面。`, '确认通过', async () => {
+      out.result = await tenantApi.batchPass(apps.map((a) => a.applicationId))
+    })
+    if (passed && out.result) finishBatch('PASS', out.result)
+    return
+  }
   const ok = await confirmThen('批量到厂确认', `确认 ${names}已到厂？请核验本人到场、人证一致。`, '确认到厂', async () => {
     out.result = await tenantApi.batchArrive(apps.map((a) => a.applicationId))
   })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { shNow } from '@/utils/time'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { showConfirmDialog, showDialog, showSuccessToast, showToast } from 'vant'
 import { useRoute, useRouter } from 'vue-router'
 import { errorMessage, isApiError, tenantApi, useDict, type AdvanceRow } from '@shitu/api-client'
 import { IconChevronRight, IconCircleExclamationPoint, IconLock, IconWallet } from '@shitu/ui-icons'
@@ -62,6 +63,51 @@ const todo = computed(() => rows.value.filter(canAct))
 const shown = computed(() => (tab.value === 'todo' ? todo.value : rows.value))
 const nowDate = shNow()
 
+/**
+ * 批量初审通过（D-71，只给驻场初审）：只包含「没有任何异常提醒」的申请，一次最多 50 笔；
+ * 有旷工、离职、欠款等提醒的必须点开单独看。终审和登记拨款不做批量。
+ */
+const BATCH_MAX = 50
+const clean = computed(() =>
+  todo.value.filter((a) => a.allowedActions.includes('SITE_APPROVE') && !a.check?.blocking && !(a.check?.warnings ?? []).length && !blocked.value[a.advanceId]).slice(0, BATCH_MAX),
+)
+const cleanSum = computed(() => clean.value.reduce((s, a) => s + Number(a.amount), 0))
+async function approveClean() {
+  const list = clean.value
+  if (list.length < 2) return
+  const names = list.slice(0, 3).map((a) => a.seekerName ?? '—').join('、') + (list.length > 3 ? ` 等 ${list.length} 人` : ` 共 ${list.length} 人`)
+  let res: Awaited<ReturnType<typeof tenantApi.batchSiteApproveAdvances>> | null = null
+  try {
+    await showConfirmDialog({
+      title: '一次初审通过',
+      message: `${names}，合计 ${fmtYuan(cleanSum.value)}。\n这些申请没有旷工、离职、欠款等异常提醒。初审通过后交给项目经理终审。\n请确认这些人现在都在岗。`,
+      confirmButtonText: `通过这 ${list.length} 笔`,
+      beforeClose: async (action) => {
+        if (action !== 'confirm') return true
+        try {
+          res = await tenantApi.batchSiteApproveAdvances(list.map((a) => a.advanceId))
+          return true
+        } catch (e) {
+          showToast(errorMessage(e, '操作失败，请稍后重试'))
+          return false
+        }
+      },
+    })
+  } catch {
+    return
+  }
+  const r = res as Awaited<ReturnType<typeof tenantApi.batchSiteApproveAdvances>> | null
+  if (!r) return
+  const bad = r.items.filter((i) => !i.ok)
+  if (bad.length) {
+    const lines = bad.map((i) => `${list.find((a) => a.advanceId === i.advanceId)?.seekerName ?? i.advanceId}：${i.message ?? '没有处理成功'}`)
+    void showDialog({ title: `通过 ${r.succeeded} 笔，${bad.length} 笔没通过`, message: lines.join('\n'), messageAlign: 'left', confirmButtonText: '知道了' })
+  } else {
+    showSuccessToast(`已初审通过 ${r.succeeded} 笔`)
+  }
+  void load()
+}
+
 const dialog = ref<InstanceType<typeof ReasonDialog> | null>(null)
 async function review(a: AdvanceRow, approve: boolean) {
   const onRejected = (reason: string) => (blocked.value = { ...blocked.value, [a.advanceId]: `暂时不能${approve ? approveText(a) : '驳回'}：${reason}` })
@@ -104,6 +150,11 @@ function back() {
           流程：本人发起 → <component :is="wording.step === 'SITE' ? 'b' : 'span'">驻场初审</component> →
           <component :is="wording.step === 'PM' ? 'b' : 'span'">项目经理终审</component> → 拨款。驳回后本次机会退回给求职者。<template v-if="todo.some(canPayout)">终审通过的，线下转账后在这里登记拨款。</template>
         </p>
+        <div v-if="tab === 'todo' && clean.length >= 2" class="bulk" data-testid="adv-bulk">
+          <p class="bulk-t">有 <b>{{ clean.length }}</b> 笔没有异常提醒，合计 <b>{{ fmtYuan(cleanSum) }}</b></p>
+          <p class="bulk-d">可以一次初审通过；有提醒的请点开单独看。</p>
+          <van-button type="primary" block class="bulk-go" data-testid="adv-bulk-go" @click="approveClean">一次通过这 {{ clean.length }} 笔</van-button>
+        </div>
         <article v-for="a in shown" :key="a.advanceId" class="acard adv-card">
           <router-link :to="`/advance/${a.advanceId}`" class="head">
             <div class="item-hd">
@@ -154,5 +205,9 @@ function back() {
 .acts { display: flex; gap: var(--space-2); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--divider); }
 .act { flex: 1; min-width: 0; font-weight: var(--font-weight-medium); }
 /* 被后端拒绝的原因：危险文字色、左对齐（和详情通栏、原因弹窗里的同一句一致） */
+.bulk { padding: var(--space-3); border: 1px solid var(--primary-line); border-radius: var(--radius-card); background: var(--primary-bg); }
+.bulk-t { font-size: var(--font-size-body); line-height: 22px; color: var(--text-1); }
+.bulk-d { margin-top: 2px; font-size: var(--font-size-aux); line-height: 20px; color: var(--text-3); }
+.bulk-go { margin-top: var(--space-3); font-weight: var(--font-weight-medium); }
 .why { margin-top: var(--space-2); font-size: var(--font-size-body); line-height: 22px; color: var(--danger-text); text-align: left; }
 </style>
