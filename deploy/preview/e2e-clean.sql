@@ -4,6 +4,7 @@ CREATE TEMPORARY TABLE tj AS SELECT job_id FROM job WHERE title LIKE '验收岗�
 CREATE TEMPORARY TABLE tm AS SELECT member_id FROM member WHERE name LIKE '验收驻场%' OR company_id IN (SELECT company_id FROM company WHERE name LIKE '昆山验收%');
 CREATE TEMPORARY TABLE tc AS SELECT company_id FROM company WHERE name LIKE '昆山验收%';
 DELETE FROM match_result WHERE job_id IN (SELECT job_id FROM tj);
+DELETE FROM match_feedback WHERE job_id IN (SELECT job_id FROM tj);
 DELETE FROM job_audit WHERE job_id IN (SELECT job_id FROM tj);
 DELETE FROM job_weight_daily WHERE job_id IN (SELECT job_id FROM tj);
 DELETE FROM job WHERE job_id IN (SELECT job_id FROM tj);
