@@ -307,6 +307,11 @@ class Sprint3FlowIT extends FlowItSupport {
         assertThat(data(call(post("/api/v1/tenant/daily-pay/batch"), c.pm(), payToday)).get("paid").asInt()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM daily_pay WHERE employment_id = ? AND work_date = ?", Integer.class, empId, d0))
                 .as("撤销的一条留痕 + 重新登记的一条").isEqualTo(2);
+        JsonNode records = data(call(get("/api/v1/tenant/daily-pay/records?from=" + d1 + "&to=" + d0), c.pm(), null));
+        assertThat(records.findValuesAsText("status")).contains("PAID", "VOIDED");
+        assertThat(find(records, "payId", payId).get("voidReason").asText()).isEqualTo("金额填错");
+        assertThat(code(call(get("/api/v1/tenant/daily-pay/records?from=" + LocalDate.now().minusDays(200) + "&to=" + d0), c.pm(), null)))
+                .isEqualTo("SYS_4000");
 
         // ---------------------------------------------------------------- 5. 24h 窗口内的跟进提醒（J-03）
         jdbc.update("UPDATE follow_up_reminder SET remind_at = ? WHERE status = 'PLANNED' AND window_id = "

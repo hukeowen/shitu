@@ -87,6 +87,13 @@ public class DutyDeskService {
     public record PayBatchResult(int paid, BigDecimal total, List<PaySkip> skipped) {
     }
 
+    /** 日结台账里的一笔（电脑端后台查询、导出、汇总用） */
+    public record PayRecord(String payId, LocalDate workDate, String employmentId, String name, String employeeNo, String projectId,
+                            String projectName, String jobTitle, BigDecimal amount, String remark, String status,
+                            String createdByName, LocalDateTime createdAt, String voidedByName, LocalDateTime voidedAt,
+                            String voidReason, boolean canVoid) {
+    }
+
     /** 求职者看到的日结记录 */
     public record MyPay(String payId, LocalDate workDate, BigDecimal amount, String companyName, String projectName,
                         String status, LocalDateTime createdAt) {
@@ -344,6 +351,40 @@ public class DutyDeskService {
                     "total", total.toPlainString(), "skipped", skipped.size()));
         }
         return new PayBatchResult(paid, total, skipped);
+    }
+
+    public static final int PAY_RECORDS_MAX_DAYS = 92;
+
+    /** 日结台账：按工钱日期查一段时间内的全部登记（含已撤销），最长 92 天。 */
+    public List<PayRecord> payRecords(AuthPrincipal p, LocalDate from, LocalDate to) {
+        requireStaff(p);
+        LocalDate today = today();
+        LocalDate t = to == null ? today : to;
+        LocalDate f = from == null ? t.withDayOfMonth(1) : from;
+        BizException.check(!f.isAfter(t) && java.time.temporal.ChronoUnit.DAYS.between(f, t) < PAY_RECORDS_MAX_DAYS,
+                ErrorCode.SYS_BAD_REQUEST, "查询时间段最长 " + PAY_RECORDS_MAX_DAYS + " 天");
+        List<Object> args = new ArrayList<>(List.of(p.companyId(), f, t));
+        String in = projectFilter(p, "dp.project_id", args);
+        if (in == null) {
+            return List.of();
+        }
+        boolean site = p.hasRole(ActorRole.SITE.name());
+        LocalDateTime now = LocalDateTime.now(clock);
+        return jdbc.query("SELECT dp.pay_id, dp.work_date, dp.employment_id, u.real_name_enc, e.employee_no, dp.project_id, pr.name, j.title, "
+                + "dp.amount, dp.remark, dp.status, m.name, dp.created_at, v.name, dp.voided_at, dp.void_reason "
+                + "FROM daily_pay dp JOIN employment e ON e.employment_id = dp.employment_id JOIN `user` u ON u.user_id = dp.user_id "
+                + "JOIN project pr ON pr.project_id = dp.project_id LEFT JOIN job j ON j.job_id = e.job_id "
+                + "LEFT JOIN member m ON m.member_id = dp.created_by LEFT JOIN member v ON v.member_id = dp.voided_by "
+                + "WHERE dp.company_id = ? AND dp.work_date BETWEEN ? AND ?" + in
+                + " ORDER BY dp.work_date DESC, pr.name, e.employee_no, dp.created_at DESC LIMIT 5000", (rs, i) -> {
+            LocalDateTime created = rs.getTimestamp(13).toLocalDateTime();
+            Timestamp voided = rs.getTimestamp(15);
+            String status = rs.getString(11);
+            return new PayRecord(rs.getString(1), rs.getDate(2).toLocalDate(), rs.getString(3), name(rs.getString(4), site),
+                    rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getBigDecimal(9), rs.getString(10), status,
+                    rs.getString(12), created, rs.getString(14), voided == null ? null : voided.toLocalDateTime(), rs.getString(16),
+                    "PAID".equals(status) && canVoid(created, now));
+        }, args.toArray());
     }
 
     /** 登记错了撤销：登记后 24 小时内，驻场 / 项目经理都可以撤；撤销后这天可以重新登记。 */

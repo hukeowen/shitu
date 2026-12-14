@@ -129,6 +129,7 @@ const CONSOLE = [
   ['/pm/kb', 'pm'],
   ['/pm/staff', 'pm'],
   ['/pm/resign', 'pm'],
+  ['/pm/duty', 'pm'],
   ['/pm/roster', 'pm'],
   ['/pm/incidents', 'pm'],
   ['/pm/advance', 'pm'],
@@ -192,7 +193,7 @@ const TYPE_ROUTES = {
   },
   console: {
     dashboard: ['/site/home', '/pm/board', '/owner/overview'],
-    table: ['/site/todo', '/site/follow', '/site/onboard', '/pm/resign', '/pm/jobs', '/pm/kb', '/pm/staff', '/pm/incidents'],
+    table: ['/site/todo', '/site/follow', '/site/onboard', '/pm/resign', '/pm/jobs', '/pm/kb', '/pm/staff', '/pm/incidents', '/pm/duty'],
     'list-detail': ['/site/home', '/broker/pool', '/broker/report', '/broker/rematch'],
     form: ['/pm/jobs/edit', '/onboarding/apply'], review: ['/pm/advance', '/payroll/appeals', '/site/onboard', '/pm/resign'],
     billing: ['/owner/bills', '/circulation/ledger', '/circulation/people', '/payroll/recon'],

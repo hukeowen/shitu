@@ -11,6 +11,7 @@ import { exportList, type CsvColumn } from '@/utils/exportCsv'
 import { fmtPhone } from '@/utils/format'
 import { enumLabel } from '@/utils/labels'
 import AbsenceDialog from './staff/AbsenceDialog.vue'
+import BatchAbsenceDialog from './staff/BatchAbsenceDialog.vue'
 import ResignDialog from './staff/ResignDialog.vue'
 import TransferDialog from './staff/TransferDialog.vue'
 
@@ -122,6 +123,11 @@ function openDlg(d: { visible: boolean; row: StaffRow | null }, row: StaffRow) {
   d.row = row
   d.visible = true
 }
+/** 批量请假 / 旷工：勾选本页在岗的人（每页最多 100 人，和接口一次上限一致） */
+const picked = ref<StaffRow[]>([])
+const batch = ref(false)
+const canPick = (r: StaffRow) => !r.endDate
+
 function rowClass({ row }: { row: StaffRow }) {
   return row.endDate ? 'row-dim' : ''
 }
@@ -177,8 +183,10 @@ const opsWidth = computed(() =>
         <el-input v-model="filter.keyword" :placeholder="isSite ? '工号 / 手机号后四位 / 完整手机号' : '工号或完整手机号'" clearable style="width: 240px" @keyup.enter="search" @clear="search" />
         <el-button @click="search">查询</el-button>
         <el-button @click="reset">重置</el-button>
+        <el-button v-if="filter.tab !== 'left'" type="primary" plain :disabled="!picked.length" @click="batch = true">批量请假 / 旷工{{ picked.length ? `（${picked.length} 人）` : '' }}</el-button>
       </div>
-      <el-table v-loading="loading" :data="list" row-key="employmentId" :row-class-name="rowClass">
+      <el-table v-loading="loading" :data="list" row-key="employmentId" :row-class-name="rowClass" @selection-change="(v: StaffRow[]) => (picked = v)">
+        <el-table-column v-if="filter.tab !== 'left'" type="selection" width="44" :selectable="canPick" />
         <el-table-column label="姓名" min-width="120">
           <template #default="{ row }"><PersonCell :name="row.name" :sub="row.phone ? fmtPhone(row.phone) : undefined" :accent="row.source === 'OWN'" /></template>
         </el-table-column>
@@ -263,6 +271,7 @@ const opsWidth = computed(() =>
 
     <TransferDialog v-model="transfer.visible" :row="transfer.row" @done="load" />
     <AbsenceDialog v-model="absence.visible" :row="absence.row" @done="load" />
+    <BatchAbsenceDialog v-model="batch" :rows="picked" @done="load" />
     <ResignDialog v-model="resign.visible" :row="resign.row" @done="load" />
   </div>
 </template>

@@ -71,6 +71,7 @@ import type {
   DutyAbsenceView,
   DutyWeek,
   DailyPayRoster,
+  DailyPayRecord,
   DailyPayBatchResult,
   MyDailyPay,
   MyWork,
@@ -402,6 +403,8 @@ export const tenantApi = {
   confirmDutyWeek: (weekStart: string) => post<{ projects: number; headcount: number }>('/tenant/duty/weeks/confirm', { weekStart }),
   /** 日结发放登记（D-68） */
   dailyPayRoster: (date?: string) => get<DailyPayRoster>('/tenant/daily-pay/roster', { date }),
+  /** 日结台账：按工钱日期查一段时间（最长 92 天），不传 = 本月 */
+  dailyPayRecords: (from?: string, to?: string) => get<DailyPayRecord[]>('/tenant/daily-pay/records', { from, to }),
   dailyPayBatch: (date: string, items: { employmentId: string; amount: number }[], remark?: string) =>
     post<DailyPayBatchResult>('/tenant/daily-pay/batch', { date, items, remark }),
   voidDailyPay: (payId: string, reason: string) => post<void>(`/tenant/daily-pay/${payId}/void`, { reason }),

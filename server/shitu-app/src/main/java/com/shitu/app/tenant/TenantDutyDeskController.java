@@ -69,6 +69,14 @@ public class TenantDutyDeskController {
         return ApiResponse.ok(desk.payRoster(CurrentUser.get(), date));
     }
 
+    @Operation(summary = "日结台账：一段时间内的全部登记（含已撤销），最长 92 天；不传时间 = 本月")
+    @GetMapping("/daily-pay/records")
+    public ApiResponse<List<DutyDeskService.PayRecord>> payRecords(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ApiResponse.ok(desk.payRecords(CurrentUser.get(), from, to));
+    }
+
     @Operation(summary = "批量登记日结发放（多人各自金额；登记不上的在 skipped 里说明原因）")
     @PostMapping("/daily-pay/batch")
     public ApiResponse<DutyDeskService.PayBatchResult> payBatch(@Valid @RequestBody PayBatchRequest req) {

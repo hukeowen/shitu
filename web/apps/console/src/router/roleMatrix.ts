@@ -61,6 +61,7 @@ const DEFS: RowDef[] = [
   { group: '项目与人员', cap: '知识库', op: ['KB_MANAGE'], page: '/pm/kb', byRole: { OWNER: { level: 'op', text: '含公司通用条目' } } },
   { group: '项目与人员', cap: '人员管理（请假旷工 / 发起离职）', op: ['STAFF_MANAGE', 'SITE_WORKBENCH'], page: '/pm/staff', note: { PM: '含调岗' } },
   { group: '项目与人员', cap: '离职审核', op: ['RESIGN_AUDIT'], page: '/pm/resign' },
+  { group: '项目与人员', cap: '在岗确认与日结', page: '/pm/duty', note: { SITE: '确认 / 登记', PM: '确认 / 登记' } },
   { group: '项目与人员', cap: '花名册导入', op: ['ROSTER_IMPORT'], page: '/pm/roster' },
   { group: '项目与人员', cap: '工伤上报', page: '/pm/incidents', note: { SITE: '上报', PM: '上报 / 结案', OWNER: '结案' } },
 

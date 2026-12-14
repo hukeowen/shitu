@@ -26,6 +26,7 @@ const VIEWS: Record<string, Lazy> = {
   '/broker/rematch': () => import('@/views/broker/BrokerPoolView.vue'),
   '/pm/staff': () => import('@/views/pm/StaffView.vue'),
   '/pm/resign': () => import('@/views/pm/ResignView.vue'),
+  '/pm/duty': () => import('@/views/pm/DutyView.vue'),
   '/pm/roster': () => import('@/views/pm/RosterView.vue'),
   '/owner/bills': () => import('@/views/owner/BillsView.vue'),
   '/circulation/ledger': () => import('@/views/owner/LedgerView.vue'),

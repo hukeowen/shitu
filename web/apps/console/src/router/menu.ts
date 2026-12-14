@@ -113,6 +113,7 @@ export const MENU: MenuGroup[] = [
       { path: '/pm/kb', icon: IconBookOpen, title: '知识库管理', proto: 'A-11', access: { perms: ['KB_MANAGE'], roles: ['OWNER'] } },
       { path: '/pm/staff', icon: IconIdCard, title: '人员管理', proto: 'A-12', access: { perms: ['STAFF_MANAGE', 'SITE_WORKBENCH'] } },
       { path: '/pm/resign', icon: IconUserMinus, title: '离职审核', proto: 'A-13', access: { perms: ['RESIGN_AUDIT', 'SITE_WORKBENCH'] } },
+      { path: '/pm/duty', icon: IconClipboardList, title: '在岗确认与日结', proto: 'D-67', access: { roles: ['PM', 'SITE'] } },
       { path: '/pm/roster', icon: IconFileText, title: '花名册导入', proto: 'T-503', access: { perms: ['ROSTER_IMPORT'] } },
       { path: '/pm/incidents', icon: IconTriangleExclamationPoint, title: '工伤上报', proto: 'T-405', access: { roles: ['OWNER', 'PM', 'SITE'] } },
       { path: '/pm/advance', icon: IconWallet, title: '薪酬预支审批', proto: 'A-17', access: { perms: ['ADVANCE_FINAL_REVIEW', 'ADVANCE_FIRST_REVIEW'], roles: ['OWNER'] } },

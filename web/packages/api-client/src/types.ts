@@ -1060,6 +1060,27 @@ export interface DailyPayBatchResult {
   skipped: { employmentId: string; reason: string }[]
 }
 
+/** 日结台账里的一笔（电脑端后台） */
+export interface DailyPayRecord {
+  payId: string
+  workDate: string
+  employmentId: string
+  name: string
+  employeeNo?: string | null
+  projectId: string
+  projectName: string
+  jobTitle?: string | null
+  amount: number
+  remark?: string | null
+  status: 'PAID' | 'VOIDED'
+  createdByName?: string | null
+  createdAt: string
+  voidedByName?: string | null
+  voidedAt?: string | null
+  voidReason?: string | null
+  canVoid: boolean
+}
+
 /** 求职者看到的日结记录 */
 export interface MyDailyPay {
   payId: string

@@ -1,6 +1,6 @@
 // 公司后台（web/apps/console，/admin/ 下）的补充验收流程，由 e2e.mjs 自动加载。
 // 运行顺序就是下面的书写顺序：conCompany → conOrg → conChannel → conMessages → conJob → conApps → conKb → conBroker
-//   → conRoster → conIncident → conCleanup。
+//   → conRoster → conIncident → conDuty → conCleanup。
 // 数据约定：
 //   · 组织类操作（成员、甲方、项目、合同、渠道码、退出、消息）在 conCompany 新建并审核通过的一家验收公司里做，conCleanup 最后把它封禁；
 //   · 岗位、知识库、报名、流转池、花名册、工伤要用到求职者 / 在招岗位，在演示公司 C10001 里做，
@@ -748,6 +748,67 @@ export default (h) => {
     },
 
     // POST /tenant/bills/*/disputes 不在这里：e2e-flows-ops.mjs 的 opsBillDispute 已经让演示公司老板在公司后台提异议、平台再驳回。
+
+    /**
+     * 在岗确认与日结（D-67 / D-68 的电脑端入口）+ 人员管理里的批量请假旷工：项目经理在后台确认本周在岗；
+     * 日结发放页签勾一个人、填统一金额登记；日结台账里看到这笔并撤销；人员管理勾一个人批量标请假。
+     * 接口：GET /tenant/duty/weeks、POST /tenant/duty/weeks/confirm、/tenant/daily-pay/*、POST /tenant/employments/absences/batch
+     */
+    async conDuty() {
+      const ui = h.ui
+      const remark = '验收后台 ' + tail6()
+      sql(`DELETE FROM duty_week_confirm WHERE company_id = '${DEMO}' AND week_start = CURDATE() - INTERVAL WEEKDAY(CURDATE()) DAY`)
+      await h.loginConsole('13800000002')
+      await ui.goto('/admin/pm/duty')
+      await ui.see('在岗确认与日结')
+      await ui.see('人在职')
+      await ui.click('一键确认本周全部在岗')
+      await ui.see('在岗天数关系到预支和计费')
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/cd-1.png')
+      await ui.click('确认全部在岗')
+      await ui.see('已确认本周在岗')
+      if (Number(one(`SELECT COUNT(*) FROM duty_week_confirm WHERE company_id = '${DEMO}' AND week_start = CURDATE() - INTERVAL WEEKDAY(CURDATE()) DAY`)) < 1) throw new Error('本周确认没有落库')
+      // 日结发放：先填统一金额，再勾第一个能发的人
+      await ui.click('日结发放')
+      await ui.see('每人发多少')
+      await ui.fill('如 180', '166')
+      await ui.sleep(300)
+      if (await ui.ev(`!!document.querySelector('.only.is-checked')`)) await ui.clickSel('.only')
+      await ui.sleep(500)
+      await ui.clickSel('.el-table__body .el-checkbox:not(.is-disabled)')
+      await ui.see('已选 1 人')
+      await ui.fill('备注（选填），如：夜班', remark)
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/cd-2.png')
+      await ui.click('登记发放')
+      await ui.see('请确认钱已经发到本人手里')
+      await ui.click('确认已发放')
+      await ui.see('已登记 1 人')
+      expectDb(`SELECT CONCAT(amount, '|', status) FROM daily_pay WHERE remark = '${remark}'`, '166.00|PAID')
+      // 台账：看到这笔，撤销
+      await ui.click('日结台账')
+      await ui.see('有效登记')
+      await ui.see(remark)
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/cd-3.png')
+      await ui.click('撤销', { within: remark })
+      await ui.see('撤销这笔登记')
+      await ui.fill('撤销原因（必填），如：金额填错', '验收撤销')
+      await ui.click('确认撤销')
+      await ui.see('已撤销')
+      expectDb(`SELECT status FROM daily_pay WHERE remark = '${remark}'`, 'VOIDED')
+      sql(`DELETE FROM daily_pay WHERE remark = '${remark}'`)
+      // 人员管理：勾一个在岗的人，批量标今天请假
+      await ui.goto('/admin/pm/staff')
+      await ui.see('人员管理')
+      await ui.clickSel('.el-table__body .el-checkbox:not(.is-disabled)')
+      await ui.click('批量请假 / 旷工（1 人）')
+      await ui.see('批量标记请假 / 旷工')
+      await ui.fill('选填，如：停线放假', remark)
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/cd-4.png')
+      await ui.click('给 1 人标记请假')
+      await ui.see('已标记 1 人天')
+      expectDb(`SELECT CONCAT(absence_type, '|', absence_date = CURDATE()) FROM duty_absence WHERE remark = '${remark}'`, 'LEAVE|1')
+      sql(`DELETE FROM duty_absence WHERE remark = '${remark}'`)
+    },
 
     /**
      * 收尾：平台把 conCompany 建的验收公司封禁，并把它名下还在待备案的合作合同驳回，不在演示数据里留一家「正常」的空公司和待审合同。
