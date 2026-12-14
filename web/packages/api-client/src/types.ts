@@ -605,6 +605,9 @@ export interface MatchResultCard {
   defaultNotes: string[]
 }
 
+/** D-72 「这个不合适」的原因 */
+export type MatchDismissReason = 'SALARY_LOW' | 'TOO_FAR' | 'JOB_TYPE' | 'SHIFT' | 'OTHER'
+
 export interface MatchOutcome {
   sessionId: string
   scope: MatchScope
@@ -616,6 +619,8 @@ export interface MatchOutcome {
   quizVersion: number
   /** 本次匹配用到的默认策略说明（如「先按新手友好岗位推荐，后续可根据报名反馈调整。」），结果页统一展示一次；结果为空时也可能有 */
   defaultNotes: string[]
+  /** 这次结果里本人点了「不合适」的岗位数（D-72）；这些岗位不在 results 里 */
+  dismissed?: number
 }
 
 /** 游客预览卡片：不含岗位编号、公司名称、地址（D-62 先答题后登录） */

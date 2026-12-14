@@ -115,6 +115,13 @@ public class SeekerJourneyFacade {
         return out;
     }
 
+    /** 「这个不合适」（D-72）：已报名 / 在岗时结果只读，不能再点；返回去掉这个岗位后的最新结果。 */
+    public MatchService.MatchOutcome dismiss(String userId, String jobId, String reason) {
+        BizException.check(DomainRules.canStartMatching(user(userId).snapshot()), ErrorCode.LC_MATCH_LOCKED);
+        matching.dismiss(userId, jobId, reason);
+        return matching.latest(userId).orElse(null);
+    }
+
     public java.util.Optional<MatchService.MatchOutcome> latest(String userId) {
         return matching.latest(userId);
     }

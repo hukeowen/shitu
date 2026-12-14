@@ -211,6 +211,11 @@ export const useMatchStore = defineStore('match', {
       this.outcomeLoaded = true
       return this.outcome
     },
+    /** 点了「不合适」后，用后端返回的结果替换当前结果（D-72） */
+    setOutcome(o: MatchOutcome | null) {
+      this.outcome = o
+      this.outcomeLoaded = true
+    },
     setApplyResult(r: ApplyResult) {
       this.applyResult = r
       this.persist()

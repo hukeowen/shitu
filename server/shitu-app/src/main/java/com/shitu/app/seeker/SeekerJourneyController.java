@@ -37,6 +37,9 @@ public class SeekerJourneyController {
                                BigDecimal lng, BigDecimal lat) {
     }
 
+    public record DismissRequest(@NotBlank(message = "请选择岗位") String jobId, @NotBlank(message = "请选一个原因") String reason) {
+    }
+
     public record AgreeRequest(@NotBlank String version) {
     }
 
@@ -107,6 +110,12 @@ public class SeekerJourneyController {
     @PostMapping("/match")
     public ApiResponse<MatchService.MatchOutcome> match(@Valid @RequestBody MatchRequest req) {
         return ApiResponse.ok(journey.match(CurrentUser.subjectId(), req.answers(), req.lng(), req.lat()));
+    }
+
+    @Operation(summary = "这个岗位不合适（D-72）：记原因，这次结果不再显示它，近期重新匹配也不再推；返回最新结果")
+    @PostMapping("/match/feedback")
+    public ApiResponse<MatchService.MatchOutcome> dismiss(@Valid @RequestBody DismissRequest req) {
+        return ApiResponse.ok(journey.dismiss(CurrentUser.subjectId(), req.jobId(), req.reason()));
     }
 
     @Operation(summary = "最近一次匹配结果（没有则 data 为空）")

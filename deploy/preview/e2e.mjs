@@ -182,7 +182,8 @@ async function answerQuiz() {
 }
 
 /** 新求职者注册（可带渠道码）→ 先登录再问薪（老路径）→ 报名第一个匹配岗位（告知书、实名）。返回手机号、姓名、报名的公司。 */
-async function registerAndApply(channel) {
+/** 新求职者注册、答完题，停在匹配结果页（还没报名）。 */
+async function registerToResult(channel) {
   const p = { phone: '139' + String(Date.now()).slice(-8), name: '验收' + hanzi() + hanzi(), idCard: idCard() }
   await ui.fresh('mobile')
   await ui.goto(channel ? '/r/' + channel : '/')
@@ -202,6 +203,11 @@ async function registerAndApply(channel) {
   await answerQuiz()
   await ui.click('看看有哪些活')
   await ui.see('为你锁定', 20000)
+  return p
+}
+
+async function registerAndApply(channel) {
+  const p = await registerToResult(channel)
   await ui.click('查看并报名')
   await ui.see('面试信息')
   await ui.click('报名面试')
@@ -613,7 +619,7 @@ const FLOWS = {
 // ==================================================================== 追加的流程文件
 // 同目录下的 e2e-flows-*.mjs 各自 export default (h) => ({ 流程名: async () => {} })，h 是下面这组共用工具；h.ui 是当前浏览器驱动。
 const H = { get ui() { return ui }, sql, redis, expectDb, dec, st, save, out, xlsx, fs, hanzi, idCard, spaced, clearSmsLimits, solveCaptcha, captchaAnswer,
-  loginSeeker, loginStaff, loginConsole, loginOps, registerAndApply, answerQuiz, flows: FLOWS }
+  loginSeeker, loginStaff, loginConsole, loginOps, registerAndApply, registerToResult, answerQuiz, flows: FLOWS }
 for (const file of fs.readdirSync(new URL('.', import.meta.url)).filter((n) => /^e2e-flows-.*.mjs$/.test(n)).sort()) {
   const extra = (await import(new URL(file, import.meta.url))).default(H)
   for (const k of Object.keys(extra)) { if (FLOWS[k]) throw new Error('流程名重复：' + k + '（' + file + '）'); FLOWS[k] = extra[k] }

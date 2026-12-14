@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { errorMessage, seekerApi, useDict, type BrokerProgress, type MatchOutcome } from '@shitu/api-client'
+import { showSuccessToast, showToast } from 'vant'
+import { errorMessage, seekerApi, useDict, type BrokerProgress, type MatchDismissReason, type MatchOutcome } from '@shitu/api-client'
 import { domainHint } from '@/utils/domain'
 import { IconChevronRight, IconCircleExclamationPoint, IconInbox, IconLock, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import { formatRelative, formatServerTime, untilText } from '@/utils/time'
@@ -120,6 +121,44 @@ const portrait = computed(() => {
 })
 if (!match.quiz) void match.loadQuiz().catch(() => undefined)
 
+/**
+ * 「这个不合适」（D-72）：选一个原因，这个岗位马上从结果里拿掉，近期重新匹配也不再推。
+ * 选了工资 / 距离 / 工种 / 班次的，顺手给一个「改这一条再找」的入口——改不改由本人决定，不替他改答案。
+ */
+const REASONS: { code: MatchDismissReason; name: string; fix?: { field: string; text: string; btn: string } }[] = [
+  { code: 'SALARY_LOW', name: '工资低了', fix: { field: 'salary_floor', text: '觉得工资低？把最低工资要求改高一点，再找一次。', btn: '改工资要求' } },
+  { code: 'TOO_FAR', name: '离得太远', fix: { field: 'commute', text: '觉得太远？把上班路程改短一点，再找一次。', btn: '改通勤要求' } },
+  { code: 'JOB_TYPE', name: '不想干这个活', fix: { field: 'job_reject', text: '不想干这类活？在「不想做的工作」里勾上它，再找一次。', btn: '改不想做的工作' } },
+  { code: 'SHIFT', name: '班次 / 加班不合适', fix: { field: 'work_conditions', text: '班次或加班不合适？把能接受的工作条件改一下，再找一次。', btn: '改工作条件' } },
+  { code: 'OTHER', name: '其他原因' },
+]
+const sheetShow = ref(false)
+const sheetJob = ref<{ jobId: string; title: string } | null>(null)
+const dismissing = ref(false)
+/** 最近一次选的原因对应的「改这一条」入口 */
+const fix = ref<{ field: string; text: string; btn: string } | null>(null)
+const dismissed = computed(() => outcome.value?.dismissed ?? 0)
+const sheetActions = REASONS.map((r) => ({ name: r.name, code: r.code }))
+function askDismiss(j: { jobId: string; title: string }) {
+  sheetJob.value = j
+  sheetShow.value = true
+}
+async function onReason(item: { code: MatchDismissReason }) {
+  const j = sheetJob.value
+  sheetShow.value = false
+  if (!j || dismissing.value) return
+  dismissing.value = true
+  try {
+    match.setOutcome(await seekerApi.dismissJob(j.jobId, item.code))
+    fix.value = REASONS.find((r) => r.code === item.code)?.fix ?? null
+    showSuccessToast('记下了，不再推这个')
+  } catch (e) {
+    showToast(errorMessage(e, '没有记上，请稍后再试'))
+  } finally {
+    dismissing.value = false
+  }
+}
+
 function openJob(jobId: string) {
   void router.push(`/jobs/${jobId}`)
 }
@@ -188,7 +227,18 @@ function rematch(field?: string) {
         </div>
       </section>
 
-      <JobCard v-for="(j, i) in results" :key="j.jobId" :job="j" :top="i === 0" :view-only="viewOnly" :hide-notes="notes" @open="openJob" />
+      <section v-if="fix && !viewOnly" class="tipbar" data-testid="fix-tip">
+        <IconCircleExclamationPoint :size="20" />
+        <div class="flex1">
+          <div class="tipbar-d">{{ fix.text }}</div>
+          <button type="button" class="link fix-go" @click="rematch(fix.field)">{{ fix.btn }}<IconChevronRight :size="16" /></button>
+        </div>
+      </section>
+
+      <div v-for="(j, i) in results" :key="j.jobId" class="jc">
+        <JobCard :job="j" :top="i === 0" :view-only="viewOnly" :hide-notes="notes" @open="openJob" />
+        <button v-if="!viewOnly" type="button" class="nope" :data-testid="`dismiss-${i}`" :disabled="dismissing" @click="askDismiss(j)">这个不合适</button>
+      </div>
 
       <div class="note">
         <b>{{ results.length < 3 ? '只给你看条件对得上的岗位。' : '只给你看 3 个，是故意的。' }}</b>这里没有岗位列表，答完 AI 问薪的题才会推荐，只推荐条件对得上的岗位。<template v-if="!viewOnly">都不满意可以重新匹配，次数不限。</template>
@@ -196,6 +246,23 @@ function rematch(field?: string) {
       <van-button v-if="!viewOnly" block @click="rematch()">都不满意，重新匹配</van-button>
       <van-button v-else-if="appliedLock" block @click="router.push('/reports')">查看我的报名</van-button>
       <van-button v-else-if="employed" block @click="router.push('/work')">查看我的工作</van-button>
+      <div class="page-bottom-gap"></div>
+    </div>
+
+    <!-- D-72：推荐的岗位都被本人点了「不合适」 -->
+    <div v-else-if="outcome.matched && dismissed > 0" class="pad stack" data-testid="all-dismissed">
+      <section class="acard">
+        <div class="state-block none">
+          <IconInbox :size="48" :stroke-width="1.5" />
+          <div class="state-block-t">这 {{ dismissed }} 个你都说不合适</div>
+          <div class="state-block-d">已经记下，不再给你推这几个岗位。</div>
+          <div class="state-block-d">{{ viewOnly ? `${lockText}。` : '改一下要求再找一次，已经答过的不用重填。' }}</div>
+        </div>
+      </section>
+      <div v-if="!viewOnly" class="relax">
+        <van-button v-if="fix" type="primary" size="large" block data-testid="fix-go" @click="rematch(fix.field)">{{ fix.btn }}，再找一次</van-button>
+        <van-button :type="fix ? 'default' : 'primary'" size="large" block @click="rematch()">重新答题</van-button>
+      </div>
       <div class="page-bottom-gap"></div>
     </div>
 
@@ -264,6 +331,7 @@ function rematch(field?: string) {
         <van-button type="primary" size="large" block @click="router.replace('/')">返回首页等待联系</van-button>
       </div>
     </template>
+    <van-action-sheet v-model:show="sheetShow" :title="sheetJob ? `「${sheetJob.title}」哪里不合适？` : ''" :actions="sheetActions" cancel-text="点错了，不选" close-on-click-action teleport="body" @select="onReason" />
   </div>
 </template>
 
@@ -275,6 +343,10 @@ function rematch(field?: string) {
 .tl-t .status-tag { margin-left: var(--space-2); vertical-align: 1px; }
 .hd p { margin-top: 2px; font-size: var(--font-size-aux); line-height: 20px; color: var(--text-3); }
 .portrait { margin-top: 0; }
+.jc { display: flex; flex-direction: column; }
+.nope { align-self: flex-end; min-height: 44px; padding: 0 var(--space-2); border: 0; background: none; font: inherit; font-size: var(--font-size-aux); color: var(--text-3); text-decoration: underline; text-underline-offset: 3px; }
+.nope:disabled { opacity: 0.5; }
+.fix-go { margin-top: var(--space-1); min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-weight: var(--font-weight-medium); color: var(--primary-text); display: inline-flex; align-items: center; }
 .none { padding: var(--space-4) 0; }
 .none > svg { color: var(--warning-text); }
 .b-t { font-size: var(--font-size-body); font-weight: var(--font-weight-medium); line-height: 22px; color: var(--text-1); }

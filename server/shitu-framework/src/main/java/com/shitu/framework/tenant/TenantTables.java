@@ -27,7 +27,7 @@ public final class TenantTables {
     public static final Set<String> SHARED = Set.of(
             "user", "user_resume", "user_status_log", "disclaimer_consent",
             "client_company", "quiz_version", "quiz_question", "engine_config",
-            "match_session", "match_result", "notification", "notify_template",
+            "match_session", "match_result", "match_feedback", "notification", "notify_template",
             "billing_rule", "holiday", "sys_param");
 
     /** 平台专属表：租户请求一律禁止访问（含降权数据，R-14）。 */

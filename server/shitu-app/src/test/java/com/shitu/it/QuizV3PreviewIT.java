@@ -221,6 +221,24 @@ class QuizV3PreviewIT extends FlowItSupport {
         JsonNode latest = data(call(get("/api/v1/seeker/match/latest"), s, null));
         assertThat(latest.get("results")).as("恢复最近一次匹配：三档、理由、风险提示与当时一致").isEqualTo(m.get("results"));
         assertThat(latest.toString()).doesNotContain("matchScore");
+        assertThat(latest.get("dismissed").asInt()).isZero();
+
+        // D-72 「这个不合适」：原因必须是规定的几种；只能点最近一次结果里的岗位
+        assertThat(code(call(post("/api/v1/seeker/match/feedback"), s, Map.of("jobId", j1, "reason", "WHATEVER")))).isEqualTo("SYS_4000");
+        assertThat(code(call(post("/api/v1/seeker/match/feedback"), s, Map.of("jobId", "J_NOT_EXISTS", "reason", "TOO_FAR")))).isEqualTo("SYS_4040");
+        int shown = latest.get("results").size();
+        JsonNode after = data(call(post("/api/v1/seeker/match/feedback"), s, Map.of("jobId", j1, "reason", "SALARY_LOW")));
+        assertThat(jobIds(after)).as("点了不合适，这次结果里不再显示").doesNotContain(j1);
+        assertThat(after.get("results").size()).isEqualTo(shown - 1);
+        assertThat(after.get("dismissed").asInt()).isEqualTo(1);
+        data(call(post("/api/v1/seeker/match/feedback"), s, Map.of("jobId", j1, "reason", "TOO_FAR")));
+        assertThat(jdbc.queryForObject("SELECT CONCAT(reason, '|', company_id) FROM match_feedback WHERE user_id = ? AND job_id = ?",
+                String.class, uid, j1)).as("重复点不报错，原因以第一次为准").isEqualTo("SALARY_LOW|" + c.companyId());
+        assertThat(code(call(get("/api/v1/seeker/jobs/" + j1), s, null))).as("说过不合适的岗位不能再进详情报名").isEqualTo("APP_4004");
+        assertThat(jobIds(data(call(post("/api/v1/seeker/match"), s, matchReq())))).as("重新匹配也不再推它").doesNotContain(j1);
+        // 超过排除天数后恢复推荐
+        jdbc.update("UPDATE match_feedback SET created_at = created_at - INTERVAL 31 DAY WHERE user_id = ?", uid);
+        assertThat(jobIds(data(call(post("/api/v1/seeker/match"), s, matchReq())))).contains(j1);
 
         // 年龄超出岗位年龄要求（默认 18–45）→ 被过滤
         JsonNode m2 = data(call(post("/api/v1/seeker/match"), s, Map.of("answers", v3Answers(city, 9, Map.of("seq", 9, "number", 50)))));

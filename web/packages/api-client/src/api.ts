@@ -42,6 +42,7 @@ import type {
   QuizAnswer,
   QuizQuestion,
   QuizView,
+  MatchDismissReason,
   MatchOutcome,
   MatchPreviewOutcome,
   SeekerJobDetail,
@@ -206,6 +207,8 @@ export const seekerApi = {
     post<MatchOutcome>('/seeker/match', { answers, lng: location?.lng, lat: location?.lat }),
   /** 最近一次匹配结果，没有返回 null */
   latestMatch: () => get<MatchOutcome | null>('/seeker/match/latest'),
+  /** 这个岗位不合适（D-72）：这次结果不再显示它，近期重新匹配也不再推；返回去掉它之后的结果 */
+  dismissJob: (jobId: string, reason: MatchDismissReason) => post<MatchOutcome | null>('/seeker/match/feedback', { jobId, reason }),
   /** 岗位详情，只能看最近一次匹配结果里的岗位（否则 APP_4004） */
   job: (jobId: string) => get<SeekerJobDetail>(`/seeker/jobs/${jobId}`),
   disclaimer: () => get<Disclaimer>('/seeker/disclaimer'),

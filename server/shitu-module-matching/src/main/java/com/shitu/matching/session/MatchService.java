@@ -31,6 +31,8 @@ import com.shitu.tenant.company.Company;
 import com.shitu.tenant.mapper.CompanyMapper;
 import com.shitu.tenant.mapper.ProjectMapper;
 import com.shitu.tenant.project.Project;
+import com.shitu.framework.param.SysParams;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -100,10 +102,11 @@ public class MatchService {
 
     /**
      * @param matched      有没有达到展示线的岗位；false 时 results 为空（不展示虚假推荐）
+     * @param dismissed    这次结果里被本人点了「不合适」的岗位数（D-72；这些岗位不在 results 里）
      * @param defaultNotes 本次匹配用到的默认策略说明（整次匹配级别，结果为空时也可能有；结果页统一展示一次即可）
      */
     public record MatchOutcome(String sessionId, MatchScope scope, boolean matched, List<ResultCard> results,
-                               int engineVersion, int quizVersion, List<String> defaultNotes) {
+                               int engineVersion, int quizVersion, List<String> defaultNotes, int dismissed) {
     }
 
     /**
@@ -136,9 +139,17 @@ public class MatchService {
     private final BizIdGenerator ids;
     private final ObjectMapper json;
     private final Clock clock;
+    private final JdbcTemplate jdbc;
+    private final SysParams params;
+
+    /** D-72 「不合适」的原因 */
+    public static final Set<String> FEEDBACK_REASONS = Set.of("SALARY_LOW", "TOO_FAR", "JOB_TYPE", "SHIFT", "OTHER");
 
     public MatchService(QuizService quiz, MatchSessionMapper sessions, MatchResultMapper results, JobMapper jobs,
-                        ProjectMapper projects, CompanyMapper companies, BizIdGenerator ids, ObjectMapper json, Clock clock) {
+                        ProjectMapper projects, CompanyMapper companies, BizIdGenerator ids, ObjectMapper json, Clock clock,
+                        JdbcTemplate jdbc, SysParams params) {
+        this.jdbc = jdbc;
+        this.params = params;
         this.quiz = quiz;
         this.sessions = sessions;
         this.results = results;
@@ -170,7 +181,10 @@ public class MatchService {
                 throw new BizException(ErrorCode.SYS_BAD_REQUEST, e.getMessage());
             }
             Candidates c = candidates(scope == MatchScope.OWN_COMPANY ? scopeCompanyId : null);
-            MatchScorer.Outcome outcome = MatchScorer.match(profile, c.list(), engine.config(), scope == MatchScope.ALL_PLATFORM);
+            // D-72：本人近期说过「不合适」的岗位不再推
+            Set<String> skip = recentlyDismissed(userId);
+            List<JobCandidate> pool = skip.isEmpty() ? c.list() : c.list().stream().filter(j -> !skip.contains(j.jobId())).toList();
+            MatchScorer.Outcome outcome = MatchScorer.match(profile, pool, engine.config(), scope == MatchScope.ALL_PLATFORM);
 
             LocalDateTime now = LocalDateTime.now(clock);
             MatchSession s = new MatchSession();
@@ -206,7 +220,7 @@ public class MatchService {
                 results.insert(mr);
             }
             return new MatchOutcome(s.getSessionId(), scope, outcome.anyDisplayed(),
-                    cards(outcome.displayed(), c), engine.versionId(), q.versionId(), outcome.defaultNotes());
+                    cards(outcome.displayed(), c), engine.versionId(), q.versionId(), outcome.defaultNotes(), 0);
         });
     }
 
@@ -263,7 +277,8 @@ public class MatchService {
             if (s == null) {
                 return Optional.<MatchOutcome>empty();
             }
-            List<MatchResult> rs = displayedResults(s.getSessionId());
+            Set<String> gone = dismissedIn(s.getSessionId());
+            List<MatchResult> rs = displayedResults(s.getSessionId()).stream().filter(r -> !gone.contains(r.getJobId())).toList();
             List<String> jobIds = rs.stream().map(MatchResult::getJobId).toList();
             Map<String, Job> byId = jobIds.isEmpty() ? Map.of()
                     : jobs.selectBatchIds(jobIds).stream().collect(Collectors.toMap(Job::getJobId, Function.identity()));
@@ -275,7 +290,7 @@ public class MatchService {
                     .toList();
             return Optional.of(new MatchOutcome(s.getSessionId(), MatchScope.valueOf(s.getScope()),
                     "MATCHED".equals(s.getStatus()), cards, s.getEngineVersionId(), s.getQuizVersionId(),
-                    outcomeNotes(s, cards)));
+                    outcomeNotes(s, cards), gone.size()));
         });
     }
 
@@ -290,9 +305,41 @@ public class MatchService {
             if (s == null) {
                 return Optional.<String>empty();
             }
-            boolean in = displayedResults(s.getSessionId()).stream().anyMatch(r -> r.getJobId().equals(jobId));
+            boolean in = displayedResults(s.getSessionId()).stream().anyMatch(r -> r.getJobId().equals(jobId))
+                    && !dismissedIn(s.getSessionId()).contains(jobId);
             return in ? Optional.of(s.getSessionId()) : Optional.<String>empty();
         });
+    }
+
+    /**
+     * 「这个不合适」（D-72）：只能对最近一次匹配结果里展示的岗位说。记下原因后这次结果里不再显示它，
+     * 之后 matching.feedback_exclude_days 天内重新匹配也不再推它。重复点同一个岗位不报错。
+     */
+    @Transactional
+    public void dismiss(String userId, String jobId, String reason) {
+        BizException.check(reason != null && FEEDBACK_REASONS.contains(reason), ErrorCode.SYS_BAD_REQUEST, "请选一个原因");
+        TenantContext.runAsSystem(() -> {
+            MatchSession s = latestSession(userId);
+            BizException.check(s != null && displayedResults(s.getSessionId()).stream().anyMatch(r -> r.getJobId().equals(jobId)),
+                    ErrorCode.SYS_NOT_FOUND, "这个岗位不在你最近一次的匹配结果里");
+            Job j = jobs.selectById(jobId);
+            jdbc.update("INSERT IGNORE INTO match_feedback (user_id, session_id, job_id, company_id, reason) VALUES (?, ?, ?, ?, ?)",
+                    userId, s.getSessionId(), jobId, j == null ? "" : j.getCompanyId(), reason);
+            return null;
+        });
+    }
+
+    private Set<String> dismissedIn(String sessionId) {
+        return new java.util.HashSet<>(jdbc.queryForList("SELECT job_id FROM match_feedback WHERE session_id = ?", String.class, sessionId));
+    }
+
+    private Set<String> recentlyDismissed(String userId) {
+        int days = params.getInt("matching.feedback_exclude_days", 30);
+        if (days <= 0) {
+            return Set.of();
+        }
+        return new java.util.HashSet<>(jdbc.queryForList("SELECT DISTINCT job_id FROM match_feedback WHERE user_id = ? AND created_at >= ?",
+                String.class, userId, LocalDateTime.now(clock).minusDays(days)));
     }
 
     /** 会话快照（回放 / 解释）：答案、画像、所用版本、各岗位因子得分。 */

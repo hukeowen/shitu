@@ -177,6 +177,8 @@ async function init() {
   job.value = null
   missingOnLoad.value = []
   ageAdjusted.value = false
+  // 新建：在发请求之前就清空表单。放到请求回来之后再清，会把这期间已经填的内容冲掉（网慢时出现过岗位名称被清空）
+  if (!jobId.value) Object.assign(form, blank())
   try {
     const [ps, j] = await Promise.all([tenantApi.projects({ status: 'ACTIVE' }), jobId.value ? tenantApi.job(jobId.value) : Promise.resolve(null)])
     projects.value = ps
@@ -194,8 +196,6 @@ async function init() {
       if (!ps.some((p) => p.projectId === j.projectId)) {
         tenantApi.project(j.projectId).then((p) => (projects.value = [p, ...projects.value])).catch(() => undefined)
       }
-    } else {
-      Object.assign(form, blank())
     }
     formRef.value?.clearValidate()
     if (missingOnLoad.value.length) {

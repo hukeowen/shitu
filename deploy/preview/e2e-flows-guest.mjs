@@ -74,5 +74,50 @@ export default (h) => {
       h.st.guest = { phone, userId }
       h.save()
     },
+
+    /**
+     * 匹配结果页「这个不合适」（D-72）：新求职者答完题看到推荐 → 点「这个不合适」先取消一次（什么都不记）→ 再点、选「工资低了」，
+     * 这张卡片消失、出现「改工资要求」的入口 → 把剩下的也都点掉 → 页面变成「你都说不合适」→ 点「改通勤要求，再找一次」回到答题页。
+     * 接口：POST /seeker/match/feedback。只动自己注册的求职者。
+     */
+    async matchDismiss() {
+      const ui = h.ui
+      const p = await h.registerToResult(null)
+      const uid = userIdOf(p.phone)
+      const cards = () => ui.ev(`document.querySelectorAll('[data-testid^="dismiss-"]').length`)
+      const fb = () => num(`SELECT COUNT(*) FROM match_feedback WHERE user_id = '${uid}'`)
+      const n = await cards()
+      if (n < 1) throw new Error('结果页上没有「这个不合适」')
+      await ui.clickSel('[data-testid="dismiss-0"]')
+      await ui.see('哪里不合适')
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/md-1.png')
+      await ui.click('点错了，不选')
+      await ui.sleep(600)
+      if ((await cards()) !== n || fb() !== 0) throw new Error('取消后不应该有任何变化')
+      await ui.clickSel('[data-testid="dismiss-0"]')
+      await ui.click('工资低了')
+      await ui.see('记下了')
+      h.expectDb(`SELECT reason FROM match_feedback WHERE user_id = '${uid}'`, 'SALARY_LOW')
+      if (n > 1) {
+        await ui.see('觉得工资低？')
+        if ((await cards()) !== n - 1) throw new Error('点了不合适的卡片没有消失')
+        if (process.env.E2E_SHOTS) { await ui.sleep(2500); await ui.shot('/tmp/md-2.png') }
+      }
+      for (let left = n - 1; left > 0; left--) {
+        await ui.sleep(2500) // 等上一条轻提示消失
+        await ui.clickSel('[data-testid="dismiss-0"]')
+        await ui.click('离得太远')
+        await ui.see('记下了')
+      }
+      await ui.see(`这 ${n} 个你都说不合适`)
+      if (fb() !== n) throw new Error(`应该记了 ${n} 条反馈，实际 ${fb()}`)
+      if (process.env.E2E_SHOTS) { await ui.sleep(2500); await ui.shot('/tmp/md-3.png') }
+      // 刷新后还是这个状态（按后端记录恢复，不是只在页面上藏起来）
+      await ui.goto('/match/result')
+      await ui.see(`这 ${n} 个你都说不合适`)
+      await ui.click('重新答题')
+      await ui.sleep(800)
+      if (!(await ui.url()).includes('/match/quiz')) throw new Error('「重新答题」没有回到答题页，当前 ' + (await ui.url()))
+    },
   }
 }

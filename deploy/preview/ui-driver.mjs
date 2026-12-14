@@ -113,6 +113,7 @@ export async function connect() {
   `
   /** 点击文字为 text 的元素（先精确后包含）；opt.nth 第几个，opt.within 限定在包含这段文字的行/卡片里，opt.any 不限弹层。 */
   ui.click = async (text, opt = {}) => {
+    await unmasked()
     const r = await ui.ev(`(async () => { ${FIND}
       const want = ${JSON.stringify(text)}, within = ${JSON.stringify(opt.within ?? null)}
       let root = ${opt.any ? 'document.body' : 'scope()'}
@@ -154,6 +155,7 @@ export async function connect() {
   }
   /** 按选择器点击（没有文字的控件：勾选框、图标按钮）；默认只在最上层弹层里找。 */
   ui.clickSel = async (sel, opt = {}) => {
+    await unmasked()
     const r = await ui.ev(`(async () => { ${FIND}
       const e = [...${opt.any ? 'document.body' : 'scope()'}.querySelectorAll(${JSON.stringify(sel)})].filter(vis)[${opt.nth ?? 0}]
       if (!e) return { err: 1 }
@@ -174,7 +176,14 @@ export async function connect() {
   }
   ui.count = (sel) => ui.ev(`(() => { ${FIND} return [...scope().querySelectorAll(${JSON.stringify(sel)})].filter(vis).length })()`)
   /** 往输入框里填值：hint 匹配占位文字或所在表单项的标签；opt.nth 第几个。 */
+  /** 页面的「加载中」遮罩还盖着内容时先等它消失：遮罩期间点不到、也打不进字（真人同样点不到） */
+  const unmasked = async (max = 8000) => {
+    const t0 = Date.now()
+    while (Date.now() - t0 < max && await ui.ev(`[...document.querySelectorAll('.el-loading-mask')].some((e) => { const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return r.width > 200 && r.height > 100 && c.display !== 'none' && c.visibility !== 'hidden' })`)) await sleep(120)
+  }
+  ui.unmasked = unmasked
   ui.fill = async (hint, value, opt = {}) => {
+    await unmasked()
     const r = await ui.ev(`(async () => { ${FIND}
       const want = ${JSON.stringify(hint)}
       const root = scope()
@@ -205,6 +214,7 @@ export async function connect() {
   }
   /** 下拉选择：点开 hint 对应的选择框，再点选项文字。 */
   ui.select = async (hint, option, opt = {}) => {
+    await unmasked()
     await ui.fill(hint, null, opt)
     await sleep(300)
     try { await ui.click(option, { wait: 2000 }) } catch {
