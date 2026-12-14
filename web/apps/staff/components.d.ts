@@ -47,5 +47,6 @@ declare module 'vue' {
     VanTabbarItem: typeof import('vant/es')['TabbarItem']
     VanTabs: typeof import('vant/es')['Tabs']
     VanTimePicker: typeof import('vant/es')['TimePicker']
+    WeekConfirmCard: typeof import('./src/components/WeekConfirmCard.vue')['default']
   }
 }
