@@ -355,6 +355,75 @@ public class MatchService {
         });
     }
 
+    /** 答题里问「最低工资要求」的题对应的画像字段（v3 salary_floor，旧题库 expect_salary） */
+    private static final Set<String> FLOOR_FIELDS = Set.of("salary_floor", "expect_salary");
+    public static final String HIDDEN = "已隐藏";
+
+    /**
+     * 给平台中台看的快照：求职者的工资底线只用于匹配，任何后台都不显示金额（D-65）。
+     * 在服务端就把答案里那一题、画像里的底线金额盖掉，不靠页面去藏。解析不了时整段不给，宁可少给也不漏。
+     */
+    public Snapshot snapshotForOps(String sessionId) {
+        Snapshot raw = snapshot(sessionId);
+        MatchSession s = raw.session();
+        Set<Integer> floorSeqs = TenantContext.runAsSystem(() -> quiz.questionsOf(s.getQuizVersionId()).stream()
+                .filter(q -> q.getProfileField() != null && FLOOR_FIELDS.contains(q.getProfileField()))
+                .map(QuizQuestion::getSeq).collect(Collectors.toSet()));
+        s.setAnswers(redactAnswers(s.getAnswers(), floorSeqs));
+        s.setProfile(redactProfile(s.getProfile()));
+        return raw;
+    }
+
+    private String redactAnswers(String rawJson, Set<Integer> floorSeqs) {
+        if (rawJson == null) {
+            return null;
+        }
+        try {
+            com.fasterxml.jackson.databind.JsonNode root = json.readTree(rawJson);
+            if (!root.isArray()) {
+                return null;
+            }
+            com.fasterxml.jackson.databind.node.ArrayNode out = json.createArrayNode();
+            for (com.fasterxml.jackson.databind.JsonNode a : root) {
+                if (a.has("seq") && floorSeqs.contains(a.get("seq").asInt())) {
+                    out.add(json.createObjectNode().put("seq", a.get("seq").asInt()).put("code", HIDDEN));
+                } else {
+                    out.add(a);
+                }
+            }
+            return json.writeValueAsString(out);
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    private String redactProfile(String rawJson) {
+        if (rawJson == null) {
+            return null;
+        }
+        try {
+            com.fasterxml.jackson.databind.JsonNode root = json.readTree(rawJson);
+            if (!(root instanceof com.fasterxml.jackson.databind.node.ObjectNode p)) {
+                return null;
+            }
+            for (String k : List.of("salaryFloorMin", "salaryFloorMax", "salaryMin", "salaryMax")) {
+                if (p.hasNonNull(k)) {
+                    p.put(k, HIDDEN);
+                }
+            }
+            if (p.get("legacy") instanceof com.fasterxml.jackson.databind.node.ObjectNode l) {
+                for (String k : List.of("salaryMin", "salaryMax")) {
+                    if (l.hasNonNull(k)) {
+                        l.put(k, HIDDEN);
+                    }
+                }
+            }
+            return json.writeValueAsString(p);
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
     /** 会话里的画像：v3 直接读；旧会话（题库 v1 / v2）转换成 v3 结构，原始内容在 {@link MatchProfile#legacy()}。 */
     public MatchProfile profileOf(MatchSession s) {
         return MatchProfile.read(json, s.getProfile());

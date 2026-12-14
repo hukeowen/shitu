@@ -82,10 +82,10 @@ public class OpsMatchingController {
         return ApiResponse.ok(quiz.publish(versionId, CurrentUser.subjectId()));
     }
 
-    @Operation(summary = "匹配快照（答案、画像、版本、各岗位因子得分，用于解释与回放）")
+    @Operation(summary = "匹配快照（答案、画像、版本、各岗位因子得分，用于解释与回放；工资底线金额已在服务端隐藏）")
     @PreAuthorize("hasAnyRole('SUPER','RISK','OPERATOR')")
     @GetMapping("/match-sessions/{sessionId}")
     public ApiResponse<MatchService.Snapshot> snapshot(@PathVariable String sessionId) {
-        return ApiResponse.ok(matching.snapshot(sessionId));
+        return ApiResponse.ok(matching.snapshotForOps(sessionId));
     }
 }

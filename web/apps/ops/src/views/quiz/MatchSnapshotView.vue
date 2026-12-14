@@ -20,6 +20,10 @@ const error = ref('')
 const offline = ref(false)
 const asked = ref('')
 
+// 这两个要写在 lookup 前面：页面带着会话 ID 打开时，下面的 watch 会立刻调用 lookup
+const FLOOR_FIELDS = ['salary_floor', 'expect_salary']
+const floorSeqs = ref<Set<number> | null>(null)
+
 async function lookup(id: string) {
   const sid = id.trim()
   asked.value = sid
@@ -78,10 +82,7 @@ const scopeText = (v: string) => label('MatchScope', v)
  * 画像里的 salaryFloorMin / salaryFloorMax（旧画像的 salaryMin / salaryMax）和答案里那一行小题的选项都盖掉；
  * 薪资项打了多少分仍然能在候选岗位的「因子得分」里看到，不影响排查。
  */
-const FLOOR_FIELDS = ['salary_floor', 'expect_salary']
 const HIDDEN = '（不展示）'
-/** 问最低工资要求的小题行号；null = 题库版本没取到，答案整体不展示 */
-const floorSeqs = ref<Set<number> | null>(null)
 const maskKeys = (o: Record<string, unknown>, keys: string[]) => keys.forEach((k) => o[k] != null && (o[k] = HIDDEN))
 const profileText = computed(() => {
   const raw = s.value?.profile

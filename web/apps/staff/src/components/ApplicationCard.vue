@@ -139,7 +139,7 @@ const blockedText = computed(() => (props.blocked ? `暂时不能${ACTION_TEXT[p
 .app--selecting { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .app--checked { box-shadow: 0 0 0 1.5px var(--primary), var(--shadow-card); }
 .app--disabled { opacity: 0.5; cursor: not-allowed; }
-.card-check { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--text-3); border-radius: 50%; background: var(--bg-card); color: #fff; }
+.card-check { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--text-3); border-radius: 50%; background: var(--bg-card); color: var(--text-on-primary); }
 .card-check.on { border-color: var(--primary); background: var(--primary); }
 .card-check.off { border-color: var(--border); background: var(--bg-page); }
 .left { flex: none; text-align: right; line-height: 1.2; }

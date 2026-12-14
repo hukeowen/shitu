@@ -118,6 +118,26 @@ export default (h) => {
       await ui.click('重新答题')
       await ui.sleep(800)
       if (!(await ui.url()).includes('/match/quiz')) throw new Error('「重新答题」没有回到答题页，当前 ' + (await ui.url()))
+
+      // 运营中台：原因统计里有这几次反馈；匹配快照接口不带工资底线金额
+      await h.loginOps()
+      await ui.goto('/ops/engine/quiz')
+      await ui.see('推荐被说「不合适」')
+      await ui.see('工资低')
+      const total = Number(await ui.ev(`Number(document.querySelector('[data-testid="dismiss-stats"] .dz-sum b')?.textContent || 0)`))
+      if (total < n) throw new Error(`中台统计的次数 ${total} 少于刚才点的 ${n} 次`)
+      if (process.env.E2E_SHOTS) { await ui.ev(`document.querySelector('[data-testid="dismiss-stats"]').scrollIntoView({ block: 'start' })`); await ui.sleep(400); await ui.shot('/tmp/md-4.png') }
+      const sid = one(`SELECT session_id FROM match_session WHERE user_id = '${uid}' ORDER BY started_at DESC LIMIT 1`)
+      await ui.goto('/ops/engine/match-snapshot?sessionId=' + sid)
+      await ui.see(sid)
+      const call = [...ui.calls].reverse().find((c) => c.u.includes('/ops/match-sessions/' + sid))
+      if (!call) throw new Error('没有抓到匹配快照接口的返回')
+      if (call.body.length > 300) {
+        if (!call.body.includes('已隐藏')) throw new Error('匹配快照接口没有隐藏工资底线：' + call.body.slice(0, 300))
+        if (/salaryFloorMin\\*":\s*\d/.test(call.body)) throw new Error('匹配快照接口还带着工资底线金额')
+      } else {
+        ui.log('   · 快照返回太长，驱动没有留全文，跳过接口原文核对（集成测试里已覆盖）')
+      }
     },
   }
 }

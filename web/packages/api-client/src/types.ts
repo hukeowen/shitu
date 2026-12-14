@@ -1767,6 +1767,13 @@ export interface QuizFunnel {
   applied: number
   /** 按生效题库逐题：entered 进到过这道题的人数；left 最远只做到这道题、之后也没提交答案的人数 */
   steps?: { seq: number; stem: string; entered: number; left: number }[]
+  /** 推荐被求职者说「不合适」的情况（D-72） */
+  dismiss?: {
+    total: number
+    users: number
+    byReason: { reason: MatchDismissReason; cnt: number }[]
+    topJobs: { jobId: string; title?: string | null; companyName?: string | null; cnt: number; salaryLow: number; tooFar: number; jobType: number; shift: number; other: number }[]
+  }
 }
 
 /** 实名拦截记录（P-14） */

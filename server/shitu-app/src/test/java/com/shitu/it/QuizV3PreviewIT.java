@@ -223,6 +223,20 @@ class QuizV3PreviewIT extends FlowItSupport {
         assertThat(latest.toString()).doesNotContain("matchScore");
         assertThat(latest.get("dismissed").asInt()).isZero();
 
+        // 平台中台的匹配快照：工资底线只用于匹配，接口返回里就不带金额（不靠页面去藏）
+        JsonNode snap = data(call(get("/api/v1/ops/match-sessions/" + m.get("sessionId").asText()), ops, null)).get("session");
+        JsonNode snapProfile = json.readTree(snap.get("profile").asText());
+        assertThat(snapProfile.get("salaryFloorMin").asText()).isEqualTo("已隐藏");
+        assertThat(snapProfile.get("salaryFloorMax").asText()).isEqualTo("已隐藏");
+        assertThat(snapProfile.get("jobHistory").get(0).asText()).as("其余画像照常返回").isEqualTo("ELECTRONICS");
+        assertThat(snap.get("profile").asText()).doesNotContain("5001");
+        assertThat(snap.get("answers").asText()).contains("已隐藏").contains("\"matrix\"");
+        long hiddenAnswers = java.util.stream.StreamSupport.stream(json.readTree(snap.get("answers").asText()).spliterator(), false)
+                .filter(x -> "已隐藏".equals(x.path("code").asText())).count();
+        assertThat(hiddenAnswers).as("只盖掉最低工资要求那一题").isEqualTo(1);
+        assertThat((String) jdbc.queryForObject("SELECT profile FROM match_session WHERE session_id = ?", String.class, m.get("sessionId").asText()))
+                .as("库里的原始画像不受影响").contains("5001");
+
         // D-72 「这个不合适」：原因必须是规定的几种；只能点最近一次结果里的岗位
         assertThat(code(call(post("/api/v1/seeker/match/feedback"), s, Map.of("jobId", j1, "reason", "WHATEVER")))).isEqualTo("SYS_4000");
         assertThat(code(call(post("/api/v1/seeker/match/feedback"), s, Map.of("jobId", "J_NOT_EXISTS", "reason", "TOO_FAR")))).isEqualTo("SYS_4040");
@@ -236,6 +250,23 @@ class QuizV3PreviewIT extends FlowItSupport {
                 String.class, uid, j1)).as("重复点不报错，原因以第一次为准").isEqualTo("SALARY_LOW|" + c.companyId());
         assertThat(code(call(get("/api/v1/seeker/jobs/" + j1), s, null))).as("说过不合适的岗位不能再进详情报名").isEqualTo("APP_4004");
         assertThat(jobIds(data(call(post("/api/v1/seeker/match"), s, matchReq())))).as("重新匹配也不再推它").doesNotContain(j1);
+        // 运营中台能看到「不合适」的原因统计
+        JsonNode dz = data(call(get("/api/v1/ops/reports/quiz-funnel?days=7"), ops, null)).get("dismiss");
+        assertThat(dz.get("total").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(dz.get("byReason").toString()).contains("SALARY_LOW");
+        boolean listed = false;
+        for (JsonNode tj : dz.get("topJobs")) {
+            if (j1.equals(tj.get("jobId").asText())) {
+                listed = true;
+                assertThat(tj.get("title").asText()).isEqualTo("正式匹配岗位");
+                assertThat(tj.get("salaryLow").asInt()).isEqualTo(1);
+                assertThat(tj.get("cnt").asInt()).isEqualTo(1);
+            }
+        }
+        // 本地库里别的测试可能留下更多反馈，把这个岗位挤出前 10；只有总数不超过 10 个岗位时才要求一定列出
+        if (dz.get("topJobs").size() < 10) {
+            assertThat(listed).isTrue();
+        }
         // 超过排除天数后恢复推荐
         jdbc.update("UPDATE match_feedback SET created_at = created_at - INTERVAL 31 DAY WHERE user_id = ?", uid);
         assertThat(jobIds(data(call(post("/api/v1/seeker/match"), s, matchReq())))).contains(j1);

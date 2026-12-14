@@ -54,6 +54,7 @@ const paged = computed(() => rows.value.slice((page.value - 1) * pageSize.value,
  * 「打开答题页」来自单独的打开记录，后三步来自匹配会话，两者不是同一批人的逐级筛选：
  * 打开记录不完整时会出现「提交人数 > 打开人数」，此时不计算转化率，并明确提示原因。
  */
+const DISMISS_TEXT: Record<string, string> = { SALARY_LOW: '工资低', TOO_FAR: '太远', JOB_TYPE: '不想干这个活', SHIFT: '班次 / 加班不合适', OTHER: '其他' }
 const funnelDays = ref(7)
 const funnel = ref<QuizFunnel | null>(null)
 const funnelLoading = ref(false)
@@ -315,6 +316,27 @@ async function publish(v: QuizView) {
       <p v-if="funnel.steps.every((s) => s.entered === 0)" class="t-xs steps-note">这段时间还没有答题数据。数据从求职者端升级后开始记录，之前的答题不在统计里。</p>
     </div>
 
+    <div v-if="funnel?.dismiss" class="card steps" data-testid="dismiss-stats">
+      <div class="card__hd"><h3>推荐被说「不合适」</h3><span class="t-xs">近 {{ funnel.days }} 天 · 求职者在匹配结果页点「这个不合适」并选的原因 · 用来检查岗位标签和题目问得准不准</span></div>
+      <p v-if="!funnel.dismiss.total" class="t-xs steps-note">这段时间还没有人点「这个不合适」。</p>
+      <template v-else>
+        <p class="dz-sum">
+          共 <b class="tnum">{{ funnel.dismiss.total }}</b> 次，<b class="tnum">{{ funnel.dismiss.users }}</b> 人。
+          <span v-for="r in funnel.dismiss.byReason" :key="r.reason" class="dz-r">{{ DISMISS_TEXT[r.reason] ?? r.reason }} <b class="tnum">{{ r.cnt }}</b></span>
+        </p>
+        <el-table :data="funnel.dismiss.topJobs" size="small">
+          <el-table-column label="岗位" min-width="220" show-overflow-tooltip><template #default="{ row }">{{ row.title || row.jobId }}</template></el-table-column>
+          <el-table-column label="劳务公司" min-width="160" show-overflow-tooltip><template #default="{ row }">{{ row.companyName || '—' }}</template></el-table-column>
+          <el-table-column label="被说不合适" width="110" align="right"><template #default="{ row }"><span class="tnum">{{ row.cnt }}</span></template></el-table-column>
+          <el-table-column label="工资低" width="90" align="right"><template #default="{ row }"><span class="tnum">{{ row.salaryLow || '—' }}</span></template></el-table-column>
+          <el-table-column label="太远" width="80" align="right"><template #default="{ row }"><span class="tnum">{{ row.tooFar || '—' }}</span></template></el-table-column>
+          <el-table-column label="不想干" width="90" align="right"><template #default="{ row }"><span class="tnum">{{ row.jobType || '—' }}</span></template></el-table-column>
+          <el-table-column label="班次加班" width="100" align="right"><template #default="{ row }"><span class="tnum">{{ row.shift || '—' }}</span></template></el-table-column>
+          <el-table-column label="其他" width="80" align="right"><template #default="{ row }"><span class="tnum">{{ row.other || '—' }}</span></template></el-table-column>
+        </el-table>
+      </template>
+    </div>
+
     <div class="grid below">
       <div class="card">
         <div class="card__hd"><h3>硬性约束</h3></div>
@@ -346,6 +368,8 @@ async function publish(v: QuizView) {
 .kpis { gap: var(--space-gap); margin-bottom: var(--space-gap); }
 .funnel { margin-bottom: var(--space-gap); }
 .steps { margin-top: var(--space-gap); }
+.dz-sum { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--font-size-body); line-height: 22px; color: var(--text-2); }
+.dz-r { display: inline-block; margin-left: var(--space-4); }
 .steps-note { padding: var(--space-3) var(--space-4); color: var(--text-3); }
 .step-hot { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
 .fn-wait { height: 160px; }

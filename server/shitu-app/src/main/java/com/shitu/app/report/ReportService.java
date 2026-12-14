@@ -159,6 +159,25 @@ public class ReportService {
         m.put("applied", count("SELECT COUNT(DISTINCT a.user_id) FROM application a JOIN match_session s ON s.session_id = a.match_session_id "
                 + "WHERE s.started_at >= ?", Date.valueOf(from)));
         m.put("steps", quizSteps(from));
+        m.put("dismiss", dismissStats(from));
+        return m;
+    }
+
+    /**
+     * 推荐被说「不合适」的情况（D-72）：按原因汇总，以及被说得最多的 10 个岗位（各原因分别多少次）。
+     * 用来看题库问得准不准、岗位标签填得对不对：某个岗位老被说「工资低」，多半是薪资写高了或底线题没拦住。
+     */
+    private Map<String, Object> dismissStats(LocalDate from) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("total", count("SELECT COUNT(*) FROM match_feedback WHERE created_at >= ?", Date.valueOf(from)));
+        m.put("users", count("SELECT COUNT(DISTINCT user_id) FROM match_feedback WHERE created_at >= ?", Date.valueOf(from)));
+        m.put("byReason", Rows.camel(jdbc.queryForList("SELECT reason, COUNT(*) AS cnt FROM match_feedback WHERE created_at >= ? "
+                + "GROUP BY reason ORDER BY cnt DESC, reason", Date.valueOf(from))));
+        m.put("topJobs", Rows.camel(jdbc.queryForList("SELECT f.job_id, MAX(j.title) AS title, MAX(c.name) AS company_name, COUNT(*) AS cnt, "
+                + "SUM(f.reason = 'SALARY_LOW') AS salary_low, SUM(f.reason = 'TOO_FAR') AS too_far, SUM(f.reason = 'JOB_TYPE') AS job_type, "
+                + "SUM(f.reason = 'SHIFT') AS shift, SUM(f.reason = 'OTHER') AS other "
+                + "FROM match_feedback f LEFT JOIN job j ON j.job_id = f.job_id LEFT JOIN company c ON c.company_id = f.company_id "
+                + "WHERE f.created_at >= ? GROUP BY f.job_id ORDER BY cnt DESC, f.job_id LIMIT 10", Date.valueOf(from))));
         return m;
     }
 
