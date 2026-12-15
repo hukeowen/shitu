@@ -87,7 +87,7 @@ const pct = computed(() => Math.round((row.value ? repaidRatio(row.value) : 0) *
           <IconCircleCheck :size="20" />
           <div class="flex1">
             <div class="tipbar-t">申请已提交</div>
-            <div class="tipbar-d">系统已推送驻场老师初审，审批结果会通过消息中心通知你。</div>
+            <div class="tipbar-d">已交给驻场老师初审，审批结果会通过消息中心通知你。</div>
           </div>
         </div>
 
@@ -153,7 +153,7 @@ const pct = computed(() => Math.round((row.value ? repaidRatio(row.value) : 0) *
           <IconInfo :size="20" />
           <div class="flex1">
             <div class="tipbar-d first">离职前须结清全部预支欠款，未结清部分将从最后一笔工资中扣除。</div>
-            <div v-if="inReview(row)" class="tipbar-d"><b class="strong">审批较慢怎么办？</b>系统会逐级推送待审批提醒（驻场 → 项目经理）；长时间未处理可线下联系驻场老师催办。</div>
+            <div v-if="inReview(row)" class="tipbar-d"><b class="strong">审批较慢怎么办？</b>平台会提醒驻场老师和项目经理尽快处理；长时间未处理可线下联系驻场老师催办。</div>
           </div>
         </div>
 

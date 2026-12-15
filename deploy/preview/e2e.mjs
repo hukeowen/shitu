@@ -72,7 +72,7 @@ async function loginSeeker(phone) {
   await ui.click('获取验证码')
   await solveCaptcha()
   await ui.clickSel('.agree .van-checkbox')
-  await ui.click('登录 / 注册并开始匹配')
+  await ui.click('登录 / 注册，开始找活')
   if ((await ui.url()).startsWith('/login')) throw new Error('求职者登录后还停在登录页')
 }
 async function loginStaff(phone) {
@@ -196,7 +196,7 @@ async function registerToResult(channel, opts = {}) {
   await ui.click('获取验证码')
   await solveCaptcha()
   await ui.clickSel('.agree .van-checkbox')
-  await ui.click('登录 / 注册并开始匹配')
+  await ui.click('登录 / 注册，开始找活')
   await ui.see(channel ? '专属服务' : '自由求职')
   await ui.click('开始 AI 问薪')
   await ui.see('这次会给你找')
@@ -205,7 +205,7 @@ async function registerToResult(channel, opts = {}) {
   // opts.stay：答完停在最后一题，提交由调用方来点
   if (opts.stay) return p
   await ui.click('看看有哪些活')
-  await ui.see('为你锁定', 20000)
+  await ui.see('给你找到', 20000)
   return p
 }
 

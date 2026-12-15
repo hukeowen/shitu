@@ -178,7 +178,7 @@ const verified = computed(() => kyc.value?.kycStatus === 'VERIFIED' && kyc.value
 const STEPS = [
   { t: '告知书', cls: 'done', s: '已完成' },
   { t: '实名认证', cls: 'now', s: '进行中' },
-  { t: '生成报名', cls: 'todo', s: '未开始' },
+  { t: '报名', cls: 'todo', s: '未开始' },
 ]
 </script>
 
@@ -277,7 +277,7 @@ const STEPS = [
       <IconCircleCheck :size="48" :stroke-width="1.5" />
       <div class="state-block-t">已完成实名认证</div>
       <div class="state-block-d">{{ kyc?.realNameMasked }} · {{ kyc?.idCardMasked }}</div>
-      <van-button v-if="jobId" type="primary" :loading="flow.submitting.value" loading-text="正在生成报名…" @click="flow.apply(jobId, { fromKyc: true })">继续报名</van-button>
+      <van-button v-if="jobId" type="primary" :loading="flow.submitting.value" loading-text="正在报名…" @click="flow.apply(jobId, { fromKyc: true })">继续报名</van-button>
       <van-button v-else type="primary" @click="router.replace('/')">回首页</van-button>
     </div>
 
@@ -293,7 +293,7 @@ const STEPS = [
             </li>
           </ol>
           <h2 class="ttl">验证你的真实身份</h2>
-          <p class="para">报名前必须完成实名验证。信息将与你的用户 ID 绑定且<b class="strong">提交后不可修改</b>，用于生成报名记录与入职建档。</p>
+          <p class="para">报名前要先实名，进厂办入职也用这份信息。<b class="strong">提交后不能改</b>，请填身份证上的姓名和号码。</p>
         </section>
 
         <section class="acard">
@@ -361,7 +361,7 @@ const STEPS = [
         <section class="tipbar">
           <IconShieldCheck :size="20" />
           <div class="flex1">
-            <div class="tipbar-d first">身份证号加密保存，仅用于报名核验与用工建档，<b class="strong">驻场 / 项目经理端仅可见脱敏信息</b>，老板端不可见任何个人隐私信息。</div>
+            <div class="tipbar-d first">身份证号加密保存，只用来报名和办入职。<b class="strong">劳务公司的人看不到完整号码</b>。</div>
           </div>
         </section>
 

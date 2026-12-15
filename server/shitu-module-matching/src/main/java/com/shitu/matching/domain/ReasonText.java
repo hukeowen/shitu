@@ -179,7 +179,7 @@ public final class ReasonText {
             n.add("先按一周内可到岗推荐；重新答题可以修改到岗时间。");
         }
         if (allAccept(p)) {
-            n.add("你选择了全部接受，系统将优先按工资、通勤、工种匹配推荐。");
+            n.add("这些工作条件你都能接受，已优先按工资、路程、工种给你找。");
         }
         n.addAll(Consistency.notes(p));
         return n;

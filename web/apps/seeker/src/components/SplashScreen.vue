@@ -14,7 +14,7 @@ const points = ['真实岗位', '薪资公示', '在岗保障']
     <div class="main">
       <BrandMark :size="64" />
       <div class="name">蓝职通找活儿</div>
-      <p class="slogan">先了解你，再给你岗位。<br />不匹配，无岗位，无报名。</p>
+      <p class="slogan">先问你几个问题，<br />再给你挑合适的活。</p>
       <ul class="points">
         <li v-for="p in points" :key="p"><IconCheck :size="16" />{{ p }}</li>
       </ul>
@@ -28,9 +28,9 @@ const points = ['真实岗位', '薪资公示', '在岗保障']
         </div>
       </div>
     </transition>
-    <van-button type="primary" block size="large" @click="emit('start')">立即匹配工作</van-button>
+    <van-button type="primary" block size="large" @click="emit('start')">马上找活</van-button>
     <van-button block class="browse" @click="emit('browse')">先逛逛</van-button>
-    <p class="legal">登录即代表同意《用户协议》与《隐私政策》<br />平台仅提供匹配服务，不直接雇佣</p>
+    <p class="legal">登录即代表同意《用户协议》与《隐私政策》<br />平台只帮你找工作，不直接雇佣</p>
   </div>
 </template>
 

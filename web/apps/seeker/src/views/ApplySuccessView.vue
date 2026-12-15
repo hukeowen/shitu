@@ -48,7 +48,7 @@ const dlCopy = deadlineCopy('PENDING_INTERVIEW')
         <ul class="tl">
           <li class="done"><div class="tl-t">报名记录已生成<span class="status-tag status-tag--success">已完成</span></div><div class="tl-m">刚刚</div></li>
           <li class="now">
-            <div class="tl-t">系统已通知驻场<span class="status-tag status-tag--info">进行中</span></div>
+            <div class="tl-t">已通知驻场老师<span class="status-tag status-tag--info">进行中</span></div>
             <div class="tl-m">驻场会在 {{ deadline }} 前联系你，并推送面试确认信息</div>
           </li>
           <li><div class="tl-t">收到面试确认信息</div><div class="tl-m">时间 · 地点 · 路线 · 证件清单</div></li>
@@ -62,7 +62,7 @@ const dlCopy = deadlineCopy('PENDING_INTERVIEW')
           <span class="status-tag" :class="STATUS_TONE[status]"><i class="dot"></i>{{ label('UserStatus', status) }}</span>
           <span class="status-tag status-tag--pending">{{ label('DomainTag', profile?.domainTag ?? 'TEMP_PRIVATE') }}</span>
         </div>
-        <p class="lock-d">现在只等{{ r.companyName || '这家公司' }}给你安排面试，<b class="strong">面试结果出来前不能再匹配，也不能报名别的岗位</b>。</p>
+        <p class="lock-d">现在只等{{ r.companyName || '这家公司' }}给你安排面试，<b class="strong">面试结果出来前不能再找活，也不能报名别的岗位</b>。</p>
       </section>
 
       <section class="acard">

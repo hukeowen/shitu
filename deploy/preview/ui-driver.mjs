@@ -114,6 +114,14 @@ export async function connect() {
   /** 点击文字为 text 的元素（先精确后包含）；opt.nth 第几个，opt.within 限定在包含这段文字的行/卡片里，opt.any 不限弹层。 */
   ui.click = async (text, opt = {}) => {
     await unmasked()
+    // 要找的那一行可能在分页列表的后几页：还没出现就滚到底触发「加载更多」，最多翻 12 次
+    if (opt.within) {
+      for (let i = 0; i < 12; i++) {
+        if (String(await ui.ev('document.body.innerText')).replace(/\s+/g, ' ').includes(opt.within)) break
+        await ui.ev('window.scrollTo(0, document.documentElement.scrollHeight); document.querySelectorAll("*").forEach((e) => { if (e.scrollHeight > e.clientHeight + 40 && getComputedStyle(e).overflowY !== "visible") e.scrollTop = e.scrollHeight })')
+        await ui.sleep(900)
+      }
+    }
     const r = await ui.ev(`(async () => { ${FIND}
       const want = ${JSON.stringify(text)}, within = ${JSON.stringify(opt.within ?? null)}
       let root = ${opt.any ? 'document.body' : 'scope()'}

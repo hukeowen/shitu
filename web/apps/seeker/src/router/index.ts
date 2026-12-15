@@ -25,8 +25,8 @@ const router = createRouter({
     { path: '/match', component: () => import('@/views/match/MatchIntroView.vue'), meta: { title: 'AI 问薪', proto: 'S-11' } },
     { path: '/match/quiz', component: () => import('@/views/match/QuizView.vue'), meta: { title: 'AI 问薪', proto: 'S-12' } },
     { path: '/match/preview', component: () => import('@/views/match/MatchPreviewView.vue'), meta: { title: '先看看有哪些活' } },
-    { path: '/match/continue', component: () => import('@/views/match/MatchContinueView.vue'), meta: { auth: true, title: '匹配结果' } },
-    { path: '/match/result', component: () => import('@/views/match/MatchResultView.vue'), meta: { auth: true, title: '匹配结果', proto: 'S-16' } },
+    { path: '/match/continue', component: () => import('@/views/match/MatchContinueView.vue'), meta: { auth: true, title: '找到的岗位' } },
+    { path: '/match/result', component: () => import('@/views/match/MatchResultView.vue'), meta: { auth: true, title: '找到的岗位', proto: 'S-16' } },
     // 岗位与报名（C-401~C-408）
     { path: '/jobs/:jobId', component: () => import('@/views/JobDetailView.vue'), meta: { auth: true, title: '岗位详情', proto: 'S-18' } },
     { path: '/kyc/appeals', component: () => import('@/views/AppealsView.vue'), meta: { auth: true, title: '我的申诉', proto: 'S-46' } },

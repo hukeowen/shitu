@@ -80,7 +80,7 @@ function addTo(list: 'expectRegions' | 'skillTags', draft: { value: string }, ma
   return (draft.value = '')
 }
 function addRegion() {
-  errs.region = addTo('expectRegions', regionDraft, MAX_REGIONS, 20, '期望地点')
+  errs.region = addTo('expectRegions', regionDraft, MAX_REGIONS, 20, '想去的地方')
 }
 function addTag() {
   errs.tag = addTo('skillTags', tagDraft, MAX_TAGS, 12, '技能标签')
@@ -191,7 +191,7 @@ const verified = computed(() => archive.value?.kycStatus === 'VERIFIED')
         <section class="acard">
           <div class="acard-hd"><h4>求职意向</h4><span class="aux">选填，可随时修改</span></div>
 
-          <p class="lbl">期望工种</p>
+          <p class="lbl">想做的工种</p>
           <div class="picks">
             <button v-for="t in JOB_TYPES" :key="t" type="button" class="chip-tap" :aria-pressed="form.expectJobTypes.includes(t)" @click="toggleType(t)">
               <span class="chip opt"><IconCheck v-if="form.expectJobTypes.includes(t)" :size="14" :stroke-width="2.5" />{{ label('JobType', t) }}</span>
@@ -203,7 +203,7 @@ const verified = computed(() => archive.value?.kycStatus === 'VERIFIED')
               v-model="regionDraft"
               class="ffield"
               :class="{ bad: errs.region }"
-              :label="`期望工作地点（最多 ${MAX_REGIONS} 个）`"
+              :label="`想去的地方（最多 ${MAX_REGIONS} 个）`"
               label-align="top"
               maxlength="20"
               placeholder="如 昆山、苏州工业园区"

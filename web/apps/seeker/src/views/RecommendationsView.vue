@@ -60,10 +60,10 @@ const lockNote = computed<{ t: string; d: string }>(() =>
 const picking = computed(() => !!company.value && auth.profile?.domainTag === 'PRIVATE' && !appliedLock.value && status.value !== 'EMPLOYED')
 const emptyText = computed<{ t: string; d: string }>(() => {
   if (picking.value) return { t: '专属顾问正在为你挑选岗位', d: '有推荐时会通过站内消息通知你，请保持手机畅通' }
-  if (status.value === 'EMPLOYED') return { t: '暂无顾问推荐', d: '你已入职在岗。顾问推荐只在求职期间、AI 问薪没有匹配到合适岗位时出现。' }
+  if (status.value === 'EMPLOYED') return { t: '暂无顾问推荐', d: '你已入职在岗。顾问推荐只在求职期间、没有找到合适岗位时出现。' }
   if (status.value === 'PENDING_CONFIRM') return { t: '暂无顾问推荐', d: '你已通过面试、正在办理入职，这期间顾问不会推荐新的岗位。' }
   if (appliedLock.value) return { t: '暂无顾问推荐', d: '你已有进行中的报名，面试结果出来前顾问不会推荐新的岗位。' }
-  return { t: '暂无顾问推荐', d: '当你由某家劳务公司的专属顾问服务、且 AI 问薪没有匹配到合适岗位时，顾问会人工为你挑选岗位，并在这里展示。' }
+  return { t: '暂无顾问推荐', d: '暂时没找到合适的活时，顾问会帮你挑，挑好了显示在这里。' }
 })
 
 const DECISION: Record<MyRecommendation['decision'], { t: string; cls: string }> = {
@@ -207,7 +207,7 @@ async function decline(r: MyRecommendation) {
         </template>
 
         <div v-if="list.length || picking" class="note">
-          推荐岗位与 AI 问薪结果一样，需先同意求职告知书并完成实名认证才能报名。都不满意时，顾问可为你开放全平台岗位匹配。
+          推荐岗位与 AI 问薪结果一样，需先同意求职告知书并完成实名认证才能报名。都不满意时，顾问可以帮你开通全平台的岗位。
         </div>
         <div class="page-bottom-gap"></div>
       </div>

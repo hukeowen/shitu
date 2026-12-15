@@ -133,7 +133,7 @@ const summary = computed(() => {
           <div v-if="n?.contactName" class="kv"><dt>驻场老师</dt><dd>{{ n.contactName }}</dd></div>
           <div v-if="app.endedAt && app.status !== 'EMPLOYED' && app.status !== 'PENDING_CONFIRM'" class="kv"><dt>结束时间</dt><dd>{{ formatServerTime(app.endedAt) }}</dd></div>
           <div v-if="app.endReason && app.endReason !== 'CANCEL_APPLICATION'" class="kv"><dt>原因</dt><dd>{{ label('LifecycleEvent', app.endReason) }}</dd></div>
-          <div v-else-if="app.endReason" class="kv"><dt>说明</dt><dd>驻场老师已取消这次报名，你可以重新匹配岗位</dd></div>
+          <div v-else-if="app.endReason" class="kv"><dt>说明</dt><dd>驻场老师已取消这次报名，你可以重新找活</dd></div>
         </dl>
       </section>
 
@@ -142,7 +142,7 @@ const summary = computed(() => {
       <section v-if="ended && canRematch" class="acard comfort">
         <p class="comfort-t">别急，好活还有很多</p>
         <p class="comfort-d">再答一遍 AI 问薪的题，马上给你推荐新的岗位</p>
-        <van-button type="primary" block @click="router.push('/match')">立即重新匹配</van-button>
+        <van-button type="primary" block @click="router.push('/match')">马上重新找活</van-button>
       </section>
 
       <CancelRequestBlock v-if="app.status === 'PENDING_CONFIRM'" card :application-id="app.applicationId" :job-title="app.jobTitle" :subtitle="where" />

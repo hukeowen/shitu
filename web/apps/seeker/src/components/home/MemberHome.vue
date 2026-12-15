@@ -75,7 +75,7 @@ watch(
 const realName = computed(() => (kyc.value?.kycStatus === 'VERIFIED' && kyc.value.realNameMasked ? kyc.value.realNameMasked : ''))
 const displayName = computed(() => realName.value || profile.value?.phoneMasked || '')
 
-/** 「查看上次匹配结果」只在确实有上一次结果时展示 */
+/** 「看上次找到的岗位」只在确实有上一次结果时展示 */
 const { match } = useMatchSession()
 const hasLastMatch = computed(() => !!match.outcome)
 watch(
@@ -90,7 +90,7 @@ watch(
 const ACTIVE: ApplicationStatus[] = ['PENDING_INTERVIEW', 'PENDING_CONFIRM', 'EMPLOYED']
 const app = ref<MyApplication | null>(null)
 const appLoading = ref(false)
-/** 上一次报名刚结束（超时 / 取消 / 面试未通过 / 爽约，7 天内）：首页给一句安慰和「立即重新匹配」 */
+/** 上一次报名刚结束（超时 / 取消 / 面试未通过 / 爽约，7 天内）：首页给一句安慰和「马上重新找活」 */
 const ENDED: ApplicationStatus[] = ['TIMEOUT', 'CANCELLED', 'INTERVIEW_FAILED', 'NO_SHOW']
 const lastEnded = ref<MyApplication | null>(null)
 /** 在首页上看着倒计时走完（专属跟进期 / 驻场联系超时）：同样给安慰 */
@@ -171,7 +171,7 @@ const cd = useCountdown(deadline, () => {
   expiredHere.value = true
   setTimeout(() => void reload(), 1500)
 })
-/** 可以匹配、且上次报名刚结束或倒计时刚走完：匹配入口卡片换成安慰语 + 「立即重新匹配」 */
+/** 可以匹配、且上次报名刚结束或倒计时刚走完：匹配入口卡片换成安慰语 + 「马上重新找活」 */
 const showComfort = computed(() => !matchLocked.value && !appliedLock.value && status.value !== 'EMPLOYED' && (!!lastEnded.value || expiredHere.value))
 const comfortDesc = computed(() => {
   const a = lastEnded.value
@@ -183,12 +183,12 @@ const comfortDesc = computed(() => {
 const scopeText = computed(() => {
   const p = profile.value
   if (!p) return ''
-  if (onboarding.value) return '办理入职中 · 不可再匹配'
-  if (appliedLock.value) return `${label('DomainTag', p.domainTag)} · 不可再匹配`
+  if (onboarding.value) return '办理入职中 · 暂时不能再找活'
+  if (appliedLock.value) return `${label('DomainTag', p.domainTag)} · 暂时不能再找活`
   if (p.matchScope === 'OWN_COMPANY') return company.value ? `给你找${company.value}的岗位` : '给你找本公司的岗位'
   if (p.matchScope === 'ALL_PLATFORM') return '给你找全平台的岗位'
   if (p.matchScope === 'INTERNAL_TRANSFER_ONLY') return '只能本公司内部换岗'
-  return '暂时不能匹配'
+  return '暂时不能找活'
 })
 /** 身份头第二个标签：身份加能找哪些岗位（报名锁定期 scopeText 里已带身份） */
 const identityText = computed(() => {
@@ -205,16 +205,16 @@ const signJob = computed(() => {
 
 const quad = computed<QuadItem[]>(() => {
   const employed = status.value === 'EMPLOYED'
-  let matchDesc = '7 题定岗'
-  if (onboarding.value) matchDesc = '办理入职期间不能重新匹配'
-  else if (appliedLock.value) matchDesc = '面试结果出来前不能重新匹配'
-  else if (matchLocked.value) matchDesc = employed ? '在岗期间不可匹配' : '当前不可匹配'
+  let matchDesc = '点几下，看看有哪些活'
+  if (onboarding.value) matchDesc = '办理入职期间不能重新找活'
+  else if (appliedLock.value) matchDesc = '面试结果出来前不能重新找活'
+  else if (matchLocked.value) matchDesc = employed ? '在岗期间不用再找' : '现在不能重新找'
   else if (employed) matchDesc = '公司内部调岗'
-  else if (isPrivate.value && company.value) matchDesc = '匹配本公司岗位'
+  else if (isPrivate.value && company.value) matchDesc = '找本公司的岗位'
   return [
     { key: 'match', title: 'AI 问薪', desc: matchDesc, off: matchLocked.value },
     { key: 'reports', title: '我的报名', desc: onboarding.value ? '报名与入职进度' : '报名与面试进度' },
-    { key: 'advance', title: '薪资预支', desc: employed ? '在岗员工可申请' : '需已入职在岗', off: !employed },
+    { key: 'advance', title: '薪资预支', desc: employed ? '干满 7 天能先支工资' : '上班后才能用', off: !employed },
     { key: 'contracts', title: '我的合同', desc: '电子合同随时查看' },
   ]
 })
@@ -222,12 +222,12 @@ const quad = computed<QuadItem[]>(() => {
 async function startMatch() {
   if (matchLocked.value) {
     const msg = onboarding.value
-      ? '你已通过面试，办理入职期间不能重新匹配，也不能报名其他岗位。如不想入职，可在「我的报名」里申请取消报名，由驻场老师处理。'
+      ? '你已通过面试，办理入职期间不能重新找活，也不能报名其他岗位。如不想入职，可在「我的报名」里申请取消报名，由驻场老师处理。'
       : appliedLock.value
-        ? '面试结果出来前不能重新匹配，也不能报名其他岗位。如需更换岗位，可在「我的报名」里申请取消报名，驻场老师同意后即可重新匹配。'
+        ? '面试结果出来前不能重新找活，也不能报名其他岗位。如需更换岗位，可在「我的报名」里申请取消报名，驻场老师同意后就可以重新找活。'
         : status.value === 'EMPLOYED'
-        ? '你已入职在岗，当前不能发起匹配。'
-        : '当前状态暂不能发起匹配。'
+        ? '你已入职在岗，当前不能找活。'
+        : '当前状态暂不能找活。'
     try {
       await showConfirmDialog({ title: 'AI 问薪已锁定', message: msg, confirmButtonText: appliedLock.value ? '查看我的报名' : '知道了', showCancelButton: appliedLock.value, cancelButtonText: '知道了' })
       if (appliedLock.value) void router.push('/reports')
@@ -268,7 +268,7 @@ const progress = computed(() => {
           </button>
         </div>
         <h1>{{ displayName }}</h1>
-        <p class="home-sub">{{ company ? `${company} 为你服务` : '欢迎使用蓝职通求职' }}</p>
+        <p class="home-sub">{{ company ? `${company} 为你服务` : '找活儿，上蓝职通' }}</p>
         <div class="home-tags">
           <span class="status-tag" :class="STATUS_TONE[profile.status]"><i class="dot"></i>{{ label('UserStatus', profile.status) }}</span>
           <span class="status-tag ell">{{ identityText }}</span>
@@ -294,7 +294,6 @@ const progress = computed(() => {
           <div>服务公司<b>{{ company || '—' }}</b></div>
           <div v-if="cd.active.value">顾问联系剩余<b>{{ cd.text.value }}</b></div>
         </div>
-        <p v-else class="home-desc">平台上所有劳务公司的岗位，你都可以找</p>
       </header>
 
       <div class="pad stack">
@@ -305,7 +304,7 @@ const progress = computed(() => {
             <IconClock :size="20" />
             <div class="flex1">
               <div class="tipbar-t">{{ company }}专属跟进期</div>
-              <p class="tipbar-d">你的专属顾问来自 {{ company }}，窗口内驻场老师将主动联系你。若 24 小时内无人联系你，你可以自由匹配全平台岗位。</p>
+              <p class="tipbar-d">你的专属顾问来自 {{ company }}，窗口内驻场老师将主动联系你。若 24 小时内无人联系你，你可以找全平台的岗位。</p>
             </div>
           </section>
           <section v-else-if="company" class="note">
@@ -379,12 +378,12 @@ const progress = computed(() => {
             <!-- 面试已通过、办理入职中：不再提「取消面试」，说明超时自动解除与找谁处理 -->
             <template v-if="onboarding">
               <div class="tipbar-t">面试已通过</div>
-              <div class="tipbar-d">{{ pendingSign ? '签署劳动合同并由劳务公司盖章后，即正式入职在岗' : `等待驻场为你办理${app?.jobTitle ? `「${app.jobTitle}」的` : ''}入职并发起电子签约` }}。办理入职期间不能重新匹配，也不能报名其他岗位。</div>
-              <div class="tipbar-d">若劳务公司 24 小时内未办完入职，本次报名会自动解除，之后你可以匹配全平台岗位。信息有误请联系驻场老师；如不想入职，可以申请取消报名。</div>
+              <div class="tipbar-d">{{ pendingSign ? '签署劳动合同并由劳务公司盖章后，即正式入职在岗' : `等待驻场为你办理${app?.jobTitle ? `「${app.jobTitle}」的` : ''}入职并发起电子签约` }}。办理入职期间不能重新找活，也不能报名其他岗位。</div>
+              <div class="tipbar-d">若劳务公司 24 小时内未办完入职，本次报名会自动解除，之后你可以找全平台的岗位。信息有误请联系驻场老师；如不想入职，可以申请取消报名。</div>
               <button type="button" class="link lock-link" @click="router.push(app ? `/reports/${app.applicationId}` : '/reports')">申请取消报名<IconChevronRight :size="16" /></button>
             </template>
             <template v-else>
-              <div class="tipbar-t">报名后不可再匹配、不可再报名。</div>
+              <div class="tipbar-t">报名后不能再找别的活，也不能再报名。</div>
               <div class="tipbar-d">你不能直接取消报名。如需更换岗位或不去面试了，可以提交取消申请，驻场老师同意后报名就会取消。</div>
               <button type="button" class="link lock-link" @click="router.push(app ? `/reports/${app.applicationId}` : '/reports')">申请取消报名<IconChevronRight :size="16" /></button>
             </template>
@@ -395,14 +394,14 @@ const progress = computed(() => {
         <section v-if="showComfort" class="acard lead">
           <h2>别急，好活还有很多</h2>
           <p class="lead-sub">{{ comfortDesc }}再答 7 道题，马上给你推荐新的岗位。</p>
-          <van-button type="primary" block @click="startMatch">立即重新匹配</van-button>
-          <button v-if="hasLastMatch" type="button" class="link last" @click="router.push('/match/result')">查看上次匹配结果<IconChevronRight :size="16" /></button>
+          <van-button type="primary" block @click="startMatch">马上重新找活</van-button>
+          <button v-if="hasLastMatch" type="button" class="link last" @click="router.push('/match/result')">看上次找到的岗位<IconChevronRight :size="16" /></button>
         </section>
         <section v-else-if="!matchLocked && status !== 'EMPLOYED'" class="acard lead">
           <h2>{{ isPrivate ? '先说说你想要什么活儿' : '还没找到活儿？' }}</h2>
           <p class="lead-sub">7 道题，两三分钟，最多出 3 个岗位</p>
           <van-button type="primary" block @click="startMatch">开始 AI 问薪</van-button>
-          <button v-if="hasLastMatch" type="button" class="link last" @click="router.push('/match/result')">查看上次匹配结果<IconChevronRight :size="16" /></button>
+          <button v-if="hasLastMatch" type="button" class="link last" @click="router.push('/match/result')">看上次找到的岗位<IconChevronRight :size="16" /></button>
         </section>
 
         <QuadGrid :items="quad" @tap="onQuad" />

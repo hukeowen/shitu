@@ -977,7 +977,7 @@ class MatchScorerTest {
             Scored s = score(profile(), job("J1", "C1"));
             assertThat(s.reason()).isEqualTo("该岗位与你做过的工作相关，综合到手工资不低于你的最低要求，通勤在你接受范围内，班次和体力条件匹配，该岗位提供宿舍，到岗时间匹配。");
             assertThat(s.risks()).containsExactly("宿舍是否提供、是否收费以岗位详情和驻场确认为准。");
-            assertThat(s.defaultNotes()).containsExactly("你选择了全部接受，系统将优先按工资、通勤、工种匹配推荐。");
+            assertThat(s.defaultNotes()).containsExactly("这些工作条件你都能接受，已优先按工资、路程、工种给你找。");
             // 没有任何特别情况时也有一句兜底提示
             Scored plain = score(profile(b -> {
                 b.livingPlan = LivingPlan.RENT;

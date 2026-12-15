@@ -7,7 +7,7 @@ import { IconChevronRight, IconCircleCheck, IconCircleX, IconInfo, IconTriangleE
 import AppBar from '@/components/AppBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { admissionRules, inReview, stageText } from '@/utils/advance'
-import { fmtAmount, fmtYuan } from '@/utils/format'
+import { fmtYuan } from '@/utils/format'
 
 /**
  * S-33 薪酬预支首页（C-601 / C-602）：额度、在岗日进度、5 项准入、固定金额本人发起。
@@ -87,7 +87,7 @@ const slots = computed(() => {
   })
 })
 
-const reason = computed(() => quota.value?.reasons[0] || '暂不满足准入条件，详见上方「准入条件」')
+const reason = computed(() => quota.value?.reasons[0] || '现在还不能预支，原因看上面「能不能预支」')
 const debt = computed(() => Number(quota.value?.debt ?? 0))
 
 async function onApply() {
@@ -141,10 +141,10 @@ async function onApply() {
 
       <div v-else class="pad stack">
         <section class="acard">
-          <div class="acard-hd"><h4>单次可预支金额</h4><span class="status-tag">固定额度</span></div>
+          <div class="acard-hd"><h4>一次能支</h4><span class="status-tag">每次一样多</span></div>
           <div class="sum-amt">{{ fmtYuan(quota.amount) }}</div>
           <dl class="sum-kv">
-            <div class="kv"><dt>本月剩余机会</dt><dd>{{ quota.remainingThisMonth }} / {{ quota.monthlyLimit }} 次</dd></div>
+            <div class="kv"><dt>这个月还能支</dt><dd>{{ quota.remainingThisMonth }} / {{ quota.monthlyLimit }} 次</dd></div>
             <div class="kv"><dt>本月已用</dt><dd>{{ quota.usedThisMonth }} 次</dd></div>
             <div class="kv"><dt>当前欠款</dt><dd class="money">{{ fmtYuan(debt) }}</dd></div>
           </dl>
@@ -164,21 +164,21 @@ async function onApply() {
         </article>
 
         <section class="acard">
-          <div class="acard-hd"><h4>在岗日进度</h4><span class="aux">累计在岗 {{ quota.dutyDays }} 天</span></div>
+          <div class="acard-hd"><h4>离下一次还差几天</h4><span class="aux">已上班 {{ quota.dutyDays }} 天</span></div>
           <div class="prog">
-            <span>本周期 <b class="strong">{{ quota.progressInCycle }}</b> / {{ quota.daysPerChance }} 天</span>
+            <span>已上班 <b class="strong">{{ quota.progressInCycle }}</b> / {{ quota.daysPerChance }} 天</span>
             <span v-if="capped" class="prog-n warn">本月次数已用完，下月恢复</span>
-            <span v-else class="prog-n">再在岗 {{ cycle.left }} 天获得下一次</span>
+            <span v-else class="prog-n">再上 {{ cycle.left }} 天班多一次</span>
           </div>
           <div class="bar" role="progressbar" aria-label="本周期在岗日进度" aria-valuemin="0" :aria-valuenow="quota.progressInCycle" :aria-valuemax="quota.daysPerChance"><i class="sig" :style="{ width: `${cycle.pct}%` }"></i></div>
           <div class="ticks" aria-hidden="true">
             <i v-for="d in quota.daysPerChance" :key="d" :class="{ on: d <= quota.progressInCycle }"></i>
           </div>
-          <p class="aux foot">在岗日 = 入职以来的自然日，扣除驻场登记的请假与旷工</p>
+          <p class="aux foot">请假、旷工的那几天不算</p>
         </section>
 
         <section class="acard">
-          <div class="acard-hd"><h4>本月额度</h4><span class="aux">本月获得 {{ quota.grantedThisMonth }} 次</span></div>
+          <div class="acard-hd"><h4>这个月的次数</h4><span class="aux">已有 {{ quota.grantedThisMonth }} 次</span></div>
           <ul class="slots">
             <li v-for="s in slots" :key="s.k" class="slot" :class="s.cls">
               <span>第 {{ s.k + 1 }} 次</span>
@@ -187,20 +187,20 @@ async function onApply() {
           </ul>
           <div class="tipbar tipbar--warn tip">
             <IconInfo :size="20" />
-            <div class="flex1"><div class="tipbar-d first">每满 <b class="strong">{{ quota.daysPerChance }} 个在岗日</b>获得一次预支机会；<b class="strong">当月机会月末清零，不结转</b>。已到账未还的欠款顺延结转 —— 欠款结转 ≠ 额度结转。</div></div>
+            <div class="flex1"><div class="tipbar-d first">每上满 <b class="strong">{{ quota.daysPerChance }} 天班</b>多一次；<b class="strong">这个月没用的次数，月底作废</b>。没还完的钱下个月接着从工资里扣。</div></div>
           </div>
         </section>
 
         <section class="acard">
           <div class="acard-hd">
-            <h4>准入条件</h4>
-            <span class="status-tag" :class="quota.eligible ? 'status-tag--success' : allOk ? 'status-tag--warning' : 'status-tag--neutral'">{{ quota.eligible ? '已满足' : '未满足' }}</span>
+            <h4>能不能预支</h4>
+            <span class="status-tag" :class="quota.eligible ? 'status-tag--success' : allOk ? 'status-tag--warning' : 'status-tag--neutral'">{{ quota.eligible ? '现在能支' : '现在不能支' }}</span>
           </div>
           <ul class="rules">
             <li v-for="r in admission.rules" :key="r.t" :class="{ bad: !r.ok }">
               <IconCircleCheck v-if="r.ok" :size="20" /><IconCircleX v-else :size="20" />
               <span class="flex1">{{ r.t }}</span>
-              <span class="status-tag" :class="r.ok ? 'status-tag--success' : 'status-tag--warning'">{{ r.ok ? '已满足' : '未满足' }}</span>
+              <span class="status-tag" :class="r.ok ? 'status-tag--success' : 'status-tag--warning'">{{ r.ok ? '可以' : '还不行' }}</span>
             </li>
           </ul>
           <div v-if="admission.extra.length" class="tipbar tipbar--warn tip">
@@ -210,18 +210,16 @@ async function onApply() {
         </section>
 
         <section class="acard">
-          <div class="acard-hd"><h4>规则说明</h4></div>
+          <div class="acard-hd"><h4>钱怎么还</h4></div>
           <dl>
-            <div class="kv"><dt>单次金额</dt><dd>固定 <b class="money-in">{{ fmtAmount(quota.amount) }}</b> 元 / 次</dd></div>
-            <div class="kv"><dt>月度上限</dt><dd>每月最多 {{ quota.monthlyLimit }} 次</dd></div>
-            <div class="kv kv-stack"><dt>审批流程</dt><dd>驻场初审 → 项目经理终审 → 拨款</dd></div>
-            <div class="kv kv-stack"><dt>还款方式</dt><dd>发薪日自动抵扣，无需主动还款</dd></div>
-            <div class="kv"><dt>抵扣不足</dt><dd>剩余欠款结转下月</dd></div>
-            <div class="kv kv-stack"><dt>离职处理</dt><dd>离职前须结清，从最后一笔工资扣除</dd></div>
+            <div class="kv kv-stack"><dt>怎么还</dt><dd>发工资那天自动从工资里扣，不用你操作</dd></div>
+            <div class="kv kv-stack"><dt>工资不够扣</dt><dd>先扣一部分，剩下的下个月接着扣</dd></div>
+            <div class="kv kv-stack"><dt>要离职</dt><dd>没还完的从最后一笔工资里扣</dd></div>
+            <div class="kv kv-stack"><dt>谁来批</dt><dd>驻场老师先看，项目经理同意后打款</dd></div>
           </dl>
         </section>
 
-        <van-button block @click="toRecords">预支记录与还款</van-button>
+        <van-button block @click="toRecords">看预支记录</van-button>
         <div class="bottom-bar-gap with-why"></div>
       </div>
     </van-pull-refresh>

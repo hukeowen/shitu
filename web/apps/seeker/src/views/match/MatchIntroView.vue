@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { errorMessage, useDict } from '@shitu/api-client'
-import { domainHint } from '@/utils/domain'
 import { IconChevronRight, IconCircleCheck, IconLock, IconMapPin, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import AppBar from '@/components/AppBar.vue'
 import { useMatchSession } from '@/composables/useMatchSession'
@@ -46,14 +45,14 @@ const scopeTitle = computed(() => {
   return label('MatchScope', scope.value)
 })
 const scopeDesc = computed(() => {
-  if (scope.value === 'OWN_COMPANY') return isGuest.value ? '邀请你的这家劳务公司在招的岗位，都会帮你看一遍' : '你的服务公司在招的岗位，都会帮你看一遍'
+  if (scope.value === 'OWN_COMPANY') return isGuest.value ? '邀请你的这家劳务公司在招的活，都帮你看一遍' : '你的服务公司在招的岗位，都会帮你看一遍'
   if (scope.value === 'ALL_PLATFORM') return '平台上所有劳务公司在招的岗位都会帮你看一遍，条件最对得上的排前面'
   if (scope.value === 'INTERNAL_TRANSFER_ONLY') return '你在岗期间，只能换本公司内部的岗位'
   return ''
 })
 const hasAnswers = computed(() => Object.keys(match.answers).length > 0)
 
-/** 可选定位：用于优先推荐离你近的岗位；拒绝不影响匹配 */
+/** 可选定位：用于优先推荐离你近的岗位；拒绝不影响找活 */
 type GeoState = 'idle' | 'locating' | 'ok' | 'denied' | 'unsupported'
 const geo = ref<GeoState>(match.location ? 'ok' : 'idle')
 function locate() {
@@ -87,9 +86,9 @@ function start() {
 
     <div v-if="locked" class="state-block">
       <IconLock :size="48" :stroke-width="1.5" />
-      <div class="state-block-t">暂不能重新匹配</div>
+      <div class="state-block-t">暂不能重新找活</div>
       <div class="state-block-d">{{ lockText }}。</div>
-      <div v-if="appliedLock" class="state-block-d">如需更换岗位，可在「我的报名」里<span class="nw">申请取消报名，</span><span class="nw">驻场老师同意后即可重新匹配。</span></div>
+      <div v-if="appliedLock" class="state-block-d">如需更换岗位，可在「我的报名」里<span class="nw">申请取消报名，</span><span class="nw">驻场老师同意后就可以重新找活。</span></div>
       <template v-if="appliedLock">
         <van-button type="primary" @click="router.push('/reports')">查看我的报名</van-button>
         <button type="button" class="link home" @click="router.replace('/')">返回首页<IconChevronRight :size="16" /></button>
@@ -109,8 +108,8 @@ function start() {
       <div class="pad stack">
         <section class="acard lead">
           <h2>{{ total }} 道题，给你最多 3 个岗位</h2>
-          <p class="lead-sub">基本是点选，只有年龄要填个数。只问你的实际情况，答完就帮你找条件对得上的活。</p>
-          <p v-if="isGuest" class="lead-sub guest">不用先登录：答完先看看有哪些活，满意再用手机号登录报名。</p>
+          <p class="lead-sub">基本是点选，两三分钟答完。拿不准的可以选「不确定」。</p>
+          <p v-if="isGuest" class="lead-sub guest">不用先登录，满意再登录报名。</p>
         </section>
 
         <section class="acard">
@@ -119,19 +118,9 @@ function start() {
             <span class="status-tag status-tag--info">{{ label('DomainTag', isOwn ? 'PRIVATE' : 'PUBLIC') }}</span>
           </div>
           <div class="sc-t">{{ scopeTitle }}</div>
-          <p v-if="scopeDesc" class="sc-d">{{ scopeDesc }}</p>
-          <p class="sc-d">{{ domainHint(isOwn ? 'PRIVATE' : 'PUBLIC') }}</p>
+          <p v-if="scopeDesc && scope !== 'ALL_PLATFORM'" class="sc-d">{{ scopeDesc }}</p>
         </section>
 
-        <section class="acard">
-          <div class="acard-hd"><h4>会问你什么</h4></div>
-          <dl>
-            <div class="ask"><dt class="status-tag">先说现状</dt><dd>做过什么工作 · 上一份到手多少 · 现在住哪儿 · 多大年纪</dd></div>
-            <div class="ask"><dt class="status-tag">再说底线</dt><dd>至少到手多少才考虑 · 哪些工作条件能接受 · 打算住哪儿 · 多久能到岗</dd></div>
-          </dl>
-          <p class="sc-d pay">拿不准的可以选「不确定」「看情况」，会先按常见情况帮你找，结果页会说明。</p>
-          <div class="note rule">报名前可无限次重新匹配；<b>报名后不可再匹配、不可再报名</b>，直到面试结果产生。</div>
-        </section>
 
         <section class="acard geo">
           <IconMapPin :size="24" class="geo-ic" />
@@ -139,9 +128,9 @@ function start() {
             <div class="sc-t">使用当前位置（可选）</div>
             <p class="sc-d">
               <template v-if="geo === 'ok'">已获取位置，将优先推荐离你近的岗位</template>
-              <template v-else-if="geo === 'denied'">未获取到位置，不影响匹配</template>
-              <template v-else-if="geo === 'unsupported'">当前浏览器不支持定位，不影响匹配</template>
-              <template v-else>用于优先推荐离你近的岗位，<span class="nw">不授权也能匹配</span></template>
+              <template v-else-if="geo === 'denied'">未获取到位置，不影响找活</template>
+              <template v-else-if="geo === 'unsupported'">当前浏览器不支持定位，不影响找活</template>
+              <template v-else>用于优先推荐离你近的岗位，<span class="nw">不开定位也能找</span></template>
             </p>
           </div>
           <van-button v-if="geo === 'idle' || geo === 'denied'" class="geo-btn" @click="locate">{{ geo === 'denied' ? '重试' : '允许定位' }}</van-button>

@@ -161,7 +161,7 @@ void loadMore()
         </div>
         <section class="tipbar">
           <IconInfo :size="20" />
-          <div class="flex1"><div class="tipbar-d first">系统消息覆盖：面试确认、到厂、入职办理、状态变化等。状态变化都会在这里告诉你。</div></div>
+          <div class="flex1"><div class="tipbar-d first">面试、到厂、入职、工资有新消息，都会在这里告诉你。</div></div>
         </section>
         <div class="page-bottom-gap"></div>
       </div>

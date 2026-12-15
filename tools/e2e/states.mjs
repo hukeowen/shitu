@@ -328,12 +328,12 @@ const netLoudest = (net) => `(() => { const big = document.querySelector('#app .
   const size = parseFloat(getComputedStyle(big).fontSize)
   const rival = [...document.querySelectorAll('#app .money')].find((e) => parseFloat(getComputedStyle(e).fontSize) >= size)
   return rival ? '有别的金额和实发一样大：' + rival.textContent.trim() : '' })()`
-// 准入条件：n 项，每项都写「已满足 / 未满足」并带图标，其中 unmet 项未满足
+// 准入条件：n 项，每项都写「可以 / 还不行」并带图标，其中 unmet 项未满足
 const admission = (n, unmet) => `(() => { const rows = [...document.querySelectorAll('#app .rules li')]
   if (rows.length !== ${n}) return '准入条件应该有 ${n} 项，页面出了 ' + rows.length + ' 项'
-  const bare = rows.find((r) => !/已满足|未满足/.test(r.innerText) || !r.querySelector('svg'))
+  const bare = rows.find((r) => !/可以|还不行/.test(r.innerText) || !r.querySelector('svg'))
   if (bare) return '准入条件有一项没写是否满足：' + bare.innerText.slice(0, 20)
-  const no = rows.filter((r) => r.innerText.includes('未满足')).length
+  const no = rows.filter((r) => r.innerText.includes('还不行')).length
   return no === ${unmet} ? '' : '应该有 ${unmet} 项未满足，页面标了 ' + no + ' 项' })()`
 const enabledBtn = (text) => `(() => { const b = ${findBtn(text)}; return b && !b.disabled ? '' : '「${text}」应该能点' })()`
 const noBarWhy = `document.querySelector('#app .bottom-bar .bar-why') ? '能发起时按钮上方不该有原因：' + document.querySelector('#app .bottom-bar .bar-why').innerText : ''`
@@ -1988,9 +1988,9 @@ const STATES = [
     steps: [answerAll, click('看看有哪些活'), wait(3500)], checks: [has('看完整岗位 / 报名'), has('一家劳务公司'), has('按到手工资高低')] },
   { app: 'seeker', screen: 'login', state: 'normal', persona: 'guest', path: '/login', width: NARROW, checks: [loginCheckboxContrast] },
   { app: 'seeker', screen: 'login', state: 'inviter', persona: 'guest', path: `/login`, pre: `/?ch=${data.companyCode}` },
-  { app: 'seeker', screen: 'login', state: 'rejected', persona: 'guest', path: '/login', steps: [click('登录 / 注册并开始匹配')], quick: true },
+  { app: 'seeker', screen: 'login', state: 'rejected', persona: 'guest', path: '/login', steps: [click('登录 / 注册，开始找活')], quick: true },
   { app: 'seeker', screen: 'login', state: 'submitting', persona: 'guest', path: '/login', rules: [{ url: '/seeker/auth/sms-login', action: 'hang' }],
-    steps: [fill('手机号', '13900000000'), fill('验证码', '123456'), `document.querySelector('.van-checkbox').click()`, click('登录 / 注册并开始匹配')], quick: true },
+    steps: [fill('手机号', '13900000000'), fill('验证码', '123456'), `document.querySelector('.van-checkbox').click()`, click('登录 / 注册，开始找活')], quick: true },
   { app: 'seeker', screen: 'login', state: 'captcha', persona: 'guest', path: '/login',
     rules: [{ url: '/seeker/auth/sms-code', action: 'respond', body: { code: 'AUTH_4004', message: '请先完成图形验证', data: null } }],
     steps: [fill('手机号', '13900000000'), click('获取验证码')] },
@@ -2000,7 +2000,7 @@ const STATES = [
   { app: 'seeker', screen: 'home-public', state: 'normal', persona: 'public', path: '/', width: NARROW },
   { app: 'seeker', screen: 'home-registered', state: 'normal', persona: 'registered', path: '/', width: NARROW },
   { app: 'seeker', screen: 'home-acknowledged', state: 'normal', persona: 'acknowledged', path: '/', width: NARROW },
-  { app: 'seeker', screen: 'home-confirmed', state: 'normal', persona: 'confirmed', path: '/', width: NARROW, checks: [homeSignDates, has('面试已通过'), has('签署劳动合同后即正式入职在岗'), has('不可再匹配、不可再报名'), has('你无法自行取消报名'), has('24 小时内未办完入职'), has('立即签署')] },
+  { app: 'seeker', screen: 'home-confirmed', state: 'normal', persona: 'confirmed', path: '/', width: NARROW, checks: [homeSignDates, has('面试已通过'), has('签署劳动合同后即正式入职在岗'), has('不能再找别的活，也不能再报名'), has('你无法自行取消报名'), has('24 小时内未办完入职'), has('立即签署')] },
   { app: 'seeker', screen: 'home-veteran', state: 'normal', persona: 'veteran', path: '/', width: NARROW },
   { app: 'seeker', screen: 'home-acknowledged', state: 'rejected', persona: 'acknowledged', path: '/', steps: [click('AI 问薪')] },
   { app: 'seeker', screen: 'home-registered', state: 'rejected', persona: 'registered', path: '/', steps: [click('薪资预支')], quick: true },
@@ -2266,7 +2266,7 @@ const STATES = [
   // 已经加满 5 个地点，输入框里还留着没点「添加」的第 6 个：只在字段下方提示，照样保存（请求发得出去）
   { app: 'seeker', screen: 'resume', state: 'draft-over-limit', persona: 'registered', path: '/resume', rules: [resumePut('hang')],
     steps: [`(async () => { for (const c of ['昆山', '苏州', '太仓', '常熟', '吴江']) { ${fill('昆山', '__C__').replace('"__C__"', 'c')}; await ${wait(100)}; document.querySelector('.ffield-act').click(); await ${wait(100)} } })()`,
-      fill('昆山', '张家港'), countXhr, click('保存简历')], quick: true, checks: [fieldError('期望地点最多 5 个'), sentOnce, spinning('保存中')] },
+      fill('昆山', '张家港'), countXhr, click('保存简历')], quick: true, checks: [fieldError('想去的地方最多 5 个'), sentOnce, spinning('保存中')] },
   // 表单下半截：滚到底，看输入框、字数和底部通栏
   { app: 'seeker', screen: 'resume', state: 'form', persona: 'registered', path: '/resume', rules: [resumePut('hang')],
     steps: [click('普工'), fill('昆山', '昆山'), `[...document.querySelectorAll('.ffield-act')][0].click()`, fill('叉车证', '叉车证'), `[...document.querySelectorAll('.ffield-act')][1].click()`, `document.querySelector('.picked').scrollIntoView()`] },

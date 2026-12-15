@@ -64,7 +64,7 @@ export function useApplyFlow() {
         return
       case 'APP_4001':
         try {
-          await showConfirmDialog({ title: '名额已满', message: e.message || '该岗位名额已满，请重新匹配', confirmButtonText: '重新匹配', cancelButtonText: '返回结果' })
+          await showConfirmDialog({ title: '名额已满', message: e.message || '这个岗位名额满了，请重新找', confirmButtonText: '重新找', cancelButtonText: '返回结果' })
           await router.replace('/match/quiz')
         } catch {
           await router.replace('/match/result')
@@ -77,7 +77,7 @@ export function useApplyFlow() {
         await router.replace('/reports')
         return
       case 'APP_4004':
-        showToast(e.message || '只能报名匹配结果中的岗位')
+        showToast(e.message || '只能报名推荐给你的岗位')
         await router.replace('/match/result')
         return
       default:

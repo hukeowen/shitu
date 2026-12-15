@@ -3,7 +3,6 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { errorMessage, seekerApi, useDict, type KycView, type LaborContractView, type MyWork } from '@shitu/api-client'
-import { domainHint } from '@/utils/domain'
 import {
   IconBell, IconBookOpen, IconBriefcase, IconChevronRight, IconClipboardList, IconFilePenLine, IconFileText, IconHeadset, IconIdCard,
   IconMessageSquare, IconReceipt, IconShieldCheck, IconTriangleExclamationPoint, IconWallet,
@@ -99,7 +98,7 @@ const pendingSign = computed(() => contracts.value?.some((c) => c.status === 'PE
 
 const rows = [
   { key: 'reports', title: '我的报名', desc: '报名 / 面试进度', to: '/reports', icon: IconClipboardList },
-  { key: 'resume', title: '我的简历', desc: '期望工种、技能、紧急联系人与用工档案', to: '/resume', icon: IconFilePenLine },
+  { key: 'resume', title: '我的简历', desc: '想做的工种、技能、紧急联系人', to: '/resume', icon: IconFilePenLine },
   { key: 'ledger', title: '我的台账', desc: '报名、面试、入职、工资的全部记录', to: '/ledger', icon: IconBookOpen },
   { key: 'messages', title: '消息中心', desc: '面试 / 合同 / 状态变更通知', to: '/messages', icon: IconBell },
   { key: 'kyc', title: '实名认证', desc: '报名前需完成，提交后不可修改', to: '/kyc', icon: IconIdCard },
@@ -193,13 +192,10 @@ async function onLogout() {
       </section>
 
       <section v-if="profile" class="acard">
-        <div class="acard-hd"><h4>身份档案</h4></div>
+        <div class="acard-hd"><h4>账号信息</h4></div>
         <dl>
-          <div class="kv"><dt>用户 ID</dt><dd>{{ profile.userId }}</dd></div>
+          <div class="kv"><dt>账号编号</dt><dd>{{ profile.userId }}</dd></div>
           <div class="kv"><dt>手机号</dt><dd>{{ profile.phoneMasked }}</dd></div>
-          <div v-if="domainHint(profile.domainTag)" class="kv"><dt>服务方式</dt><dd>{{ domainHint(profile.domainTag) }}</dd></div>
-          <div class="kv"><dt>能找的岗位</dt><dd>{{ label('MatchScope', profile.matchScope) }}</dd></div>
-          <div class="kv"><dt>来源</dt><dd>{{ profile.sourceIsPlatform ? '平台自主注册' : '渠道注册' }}</dd></div>
           <div class="kv"><dt>注册时间</dt><dd>{{ formatServerTime(profile.registeredAt) }}</dd></div>
         </dl>
       </section>
@@ -207,7 +203,7 @@ async function onLogout() {
       <van-button block plain type="danger" :loading="loggingOut" loading-text="退出登录" @click="onLogout">退出登录</van-button>
 
       <p class="foot">
-        <template v-if="profile">用户 ID {{ profile.userId }} · </template>蓝职通 V1.0.0<br />平台仅提供匹配服务，不直接雇佣
+        蓝职通 V1.0.0<br />平台只帮你找工作，不直接雇佣
       </p>
     </div>
   </div>

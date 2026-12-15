@@ -95,11 +95,11 @@ export interface AdmissionRule {
 export function admissionRules(q: AdvanceQuota, companyName?: string): { rules: AdmissionRule[]; extra: string[] } {
   const has = (k: string) => q.reasons.some((r) => r.includes(k))
   const rules: AdmissionRule[] = [
-    { t: '用户状态为「已入职在岗」', ok: !has('已入职在岗') },
-    { t: `身份已绑定劳务公司${companyName ? `（${companyName}）` : ''}`, ok: !has('绑定劳务公司') },
-    { t: `入职满 ${q.daysPerChance} 个在岗日（当前 ${q.dutyDays} 天）`, ok: q.dutyDays >= q.daysPerChance },
-    { t: `本月预支少于 ${q.monthlyLimit} 次（已用 ${q.usedThisMonth} 次）`, ok: q.usedThisMonth < q.monthlyLimit },
-    { t: `本月剩余机会大于 0（剩余 ${q.remainingThisMonth} 次）`, ok: q.remainingThisMonth > 0 },
+    { t: '已经入职、正在上班', ok: !has('已入职在岗') },
+    { t: `有签约的劳务公司${companyName ? `（${companyName}）` : ''}`, ok: !has('绑定劳务公司') },
+    { t: `上班满 ${q.daysPerChance} 天（现在 ${q.dutyDays} 天）`, ok: q.dutyDays >= q.daysPerChance },
+    { t: `这个月支了不到 ${q.monthlyLimit} 次（已支 ${q.usedThisMonth} 次）`, ok: q.usedThisMonth < q.monthlyLimit },
+    { t: `这个月还有次数（剩 ${q.remainingThisMonth} 次）`, ok: q.remainingThisMonth > 0 },
   ]
   const known = ['已入职在岗', '绑定劳务公司', '入职满', '已达上限', '暂无可用机会']
   const extra = q.reasons.filter((r) => !known.some((k) => r.includes(k)))

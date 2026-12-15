@@ -48,7 +48,7 @@ async function load() {
         showToast('该推荐已失效')
         void router.replace('/recommendations')
       } else {
-        showToast('该岗位不在你的匹配结果中')
+        showToast('这个岗位不在给你推荐的岗位里')
         void router.replace('/match/result')
       }
       return

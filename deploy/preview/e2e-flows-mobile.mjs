@@ -138,7 +138,7 @@ export default (h) => {
   async function applyAdvance() {
     const ui = h.ui
     await ui.goto('/advance')
-    await ui.see('单次可预支金额')
+    await ui.see('一次能支')
     if (await ui.count('.bottom-bar .van-button--disabled')) return null
     await ui.click('申请预支')
     await ui.click('确认申请')
@@ -550,7 +550,7 @@ export default (h) => {
       const answer = async () => {
         await h.answerQuiz()
         await ui.click('看看有哪些活')
-        await ui.see('为你锁定', 20000)
+        await ui.see('给你找到', 20000)
       }
       await h.loginSeeker(p.phone)
       await ui.goto('/match')
@@ -559,7 +559,7 @@ export default (h) => {
       await ui.clickSel('.bottom-bar .van-button--primary') // 开始回答
       await answer()
       expectDb(sessions, n0 + 1)
-      await ui.click('都不满意，重新匹配')
+      await ui.click('都不满意，重新找')
       await ui.see('已回答') // 上次的答案还在，逐题确认
       await answer()
       expectDb(sessions, n0 + 2)
@@ -1045,7 +1045,7 @@ export default (h) => {
       const s = hired()
       await h.loginSeeker(s.phone)
       await ui.goto('/me')
-      await ui.see('身份档案')
+      await ui.see('账号信息')
       await ui.click('我的合同')
       await ui.see('签约公司')
       await ui.click('查看详情')
@@ -1068,8 +1068,8 @@ export default (h) => {
       await ui.click('工资')
       await ui.see(/还没有工资记录|实发/)
       await ui.goto('/advance')
-      await ui.see('准入条件')
-      await ui.click('预支记录与还款')
+      await ui.see('能不能预支')
+      await ui.click('看预支记录')
       await ui.see('当前欠款')
       await ui.goto('/kyc')
       await ui.see('已完成实名认证')
@@ -1090,9 +1090,9 @@ export default (h) => {
       try { phone = hired().phone } catch { phone = '134' + String(Date.now()).slice(-8) }
       await h.loginSeeker(phone)
       await ui.goto('/me')
-      await ui.see('身份档案')
-      const uid = (await ui.bodyText()).match(/用户 ID\s*([A-Za-z0-9_-]+)/)?.[1]
-      if (!uid) throw new Error('「我的」页上没读到用户 ID')
+      await ui.see('账号信息')
+      const uid = (await ui.bodyText()).match(/账号编号\s*([A-Za-z0-9_-]+)/)?.[1]
+      if (!uid) throw new Error('「我的」页上没读到账号编号')
       const before = logouts('SEEKER', uid)
       await ui.click('退出登录')
       await ui.click('退出')

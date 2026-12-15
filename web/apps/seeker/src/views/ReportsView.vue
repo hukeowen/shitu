@@ -73,7 +73,7 @@ const counts = computed(() => {
 })
 /** 没有进行中的报名、也没在岗时才能重新匹配（否则 AI 问薪是锁着的，不给按钮） */
 const canRematch = computed(() => !list.value.some((a) => ACTIVE.includes(a.status)))
-/** 安慰语和「立即重新匹配」只挂在最近一次结束的报名上，列表里不出现一排主按钮 */
+/** 安慰语和「马上重新找活」只挂在最近一次结束的报名上，列表里不出现一排主按钮 */
 const comfortId = computed(() => {
   if (!canRematch.value) return ''
   const ended = list.value.filter((a) => ENDED.includes(a.status))
@@ -152,7 +152,7 @@ function openComplain(a: MyApplication) {
             <div v-if="a.notice && a.status !== 'PENDING_INTERVIEW'" class="kv"><dt>面试时间</dt><dd>{{ formatServerTime(a.notice.interviewAt) }}</dd></div>
             <div class="kv"><dt>当前状态</dt><dd>{{ stateText(a) }}</dd></div>
             <div v-if="a.endReason && a.endReason !== 'CANCEL_APPLICATION'" class="kv"><dt>原因</dt><dd>{{ label('LifecycleEvent', a.endReason) }}</dd></div>
-            <div v-else-if="a.endReason" class="kv"><dt>说明</dt><dd>驻场老师已取消这次报名，你可以重新匹配岗位</dd></div>
+            <div v-else-if="a.endReason" class="kv"><dt>说明</dt><dd>驻场老师已取消这次报名，你可以重新找活</dd></div>
           </dl>
 
           <!-- 面试须知只给「待面试」；面试已通过的报名只留一个详情入口 -->
@@ -175,7 +175,7 @@ function openComplain(a: MyApplication) {
           <template v-else-if="a.status === 'EMPLOYED'"></template>
           <div v-else-if="a.applicationId === comfortId" class="comfort">
             <p class="comfort-t">别急，好活还有很多</p>
-            <van-button type="primary" block @click="router.push('/match')">立即重新匹配</van-button>
+            <van-button type="primary" block @click="router.push('/match')">马上重新找活</van-button>
           </div>
           <p v-else-if="ENDED.includes(a.status)" class="note ended">这次报名已经结束了。</p>
           <button type="button" class="cmp-link" @click="openComplain(a)">岗位与描述不符？投诉该岗位<IconChevronRight :size="16" /></button>

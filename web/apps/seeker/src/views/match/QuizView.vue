@@ -356,7 +356,7 @@ const inconsistencies = computed(() => {
   const last = optionIndex('last_salary')
   const floor = optionIndex('salary_floor')
   if (last >= 0 && floor - last >= 2) {
-    out.push({ key: `salary:${last}:${floor}`, field: 'salary_floor', message: '你要的最低工资比上一份高出不少，能匹配到的岗位可能会少一些。是不是选对了？' })
+    out.push({ key: `salary:${last}:${floor}`, field: 'salary_floor', message: '你要的最低工资比上一份高出不少，能找到的岗位可能会少一些。是不是选对了？' })
   }
   if (codeOf('commute') === 'WITHIN_30MIN' && codeOf('living_plan') === 'DORM') {
     out.push({ key: 'commute-dorm', field: 'living_plan', message: '你选了路上 30 分钟以内，又选了住厂里宿舍。住宿舍的话离家远近就不要紧了，我们按住宿舍给你找，可以吗？' })
@@ -415,7 +415,7 @@ async function submit() {
     analyzing.value = false
     if (isApiError(e, 'LC_4003')) {
       try {
-        await showConfirmDialog({ title: '暂不能重新匹配', message: e.message, confirmButtonText: '查看我的报名', cancelButtonText: '回首页' })
+        await showConfirmDialog({ title: '暂不能重新找活', message: e.message, confirmButtonText: '查看我的报名', cancelButtonText: '回首页' })
         void router.replace('/reports')
       } catch {
         void router.replace('/')
@@ -436,7 +436,7 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
 
     <div v-if="locked" class="state-block">
       <IconLock :size="48" :stroke-width="1.5" />
-      <div class="state-block-t">暂不能重新匹配</div>
+      <div class="state-block-t">暂不能重新找活</div>
       <div class="state-block-d">{{ lockText }}</div>
       <van-button v-if="appliedLock" type="primary" @click="router.replace('/reports')">查看我的报名</van-button>
       <van-button v-else type="primary" @click="router.replace('/')">返回首页</van-button>
@@ -632,7 +632,7 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
     <van-popup v-model:show="cityShow" round position="bottom" teleport="body" :close-on-popstate="true">
       <van-picker v-model="cityValues" title="选择你想去的城市" :columns="CITY_COLUMNS" @confirm="onCityConfirm" @cancel="cityShow = false">
         <template #columns-top>
-          <p class="city-tip">昆山、太仓、常熟、张家港等县级市请选「苏州」，仅匹配所选城市的岗位</p>
+          <p class="city-tip">昆山、太仓、常熟、张家港等县级市请选「苏州」，只找所选城市的岗位</p>
         </template>
       </van-picker>
       <div class="page-bottom-gap"></div>

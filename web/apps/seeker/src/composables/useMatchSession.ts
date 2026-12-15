@@ -4,7 +4,7 @@ import { GUEST, useMatchStore } from '@/stores/match'
 
 /**
  * 问薪相关页面公用：把问薪暂存绑定到当前用户（游客绑定到 guest，D-62 先答题后登录）；
- * 给出锁定态（R-03：报名后面试结果出来前不能重新匹配）。
+ * 给出锁定态（R-03：报名后面试结果出来前不能重新找活）。
  */
 export function useMatchSession() {
   const auth = useAuthStore()
@@ -23,10 +23,10 @@ export function useMatchSession() {
   /** 报名后的锁定（待面试 / 待确权） */
   const appliedLock = computed(() => profile.value?.status === 'PENDING_INTERVIEW' || profile.value?.status === 'PENDING_CONFIRM')
   const lockText = computed(() => {
-    if (profile.value?.status === 'PENDING_CONFIRM') return '你已通过面试，办理入职期间不能重新匹配'
-    if (appliedLock.value) return '你已报名岗位，面试结果出来前不能重新匹配'
-    if (profile.value?.status === 'EMPLOYED') return '你已入职在岗，当前不能发起匹配'
-    return '当前状态暂不能发起匹配'
+    if (profile.value?.status === 'PENDING_CONFIRM') return '你已通过面试，办理入职期间不能重新找活'
+    if (appliedLock.value) return '你已报名岗位，面试结果出来前不能重新找活'
+    if (profile.value?.status === 'EMPLOYED') return '你已入职在岗，当前不能找活'
+    return '当前状态暂不能找活'
   })
 
   const isGuest = computed(() => !auth.isLoggedIn)

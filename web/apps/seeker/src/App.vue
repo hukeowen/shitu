@@ -45,7 +45,7 @@ onMounted(async () => {
   }, Math.max(0, (channel.code ? 2600 : 1500) - (Date.now() - start)))
 })
 
-/** D-62 先答题后登录：启动页「立即匹配工作」直接进答题，答完看预览，满意再登录 */
+/** D-62 先答题后登录：启动页「马上找活」直接进答题，答完看预览，满意再登录 */
 function splashStart() {
   hideSplash()
   void router.push('/match')

@@ -92,7 +92,7 @@ async function submit() {
       show.value = false
       showToast(errorMessage(e, '你已投诉过该岗位，平台正在核实'))
     } else if (isApiError(e, 'APP_4004')) {
-      showToast(errorMessage(e, '只能投诉你匹配到或报名过的岗位'))
+      showToast(errorMessage(e, '只能投诉推荐给你或你报名过的岗位'))
     } else {
       showToast(errorMessage(e, '提交失败，请稍后重试'))
     }
@@ -150,7 +150,7 @@ async function submit() {
     </div>
 
     <div class="note note--warn">
-      投诉将记录至该岗位与企业的诚信档案。同一岗位累计被投诉并核实属实，系统将下架该岗位并扣减企业诚信分。
+      投诉将记录至该岗位与企业的诚信档案。同一岗位累计被投诉并核实属实，平台会下架该岗位并扣减企业诚信分。
     </div>
     <van-button block type="primary" size="large" class="submit" :loading="submitting" loading-text="提交中…" :disabled="!category" @click="submit">提交投诉</van-button>
   </van-popup>

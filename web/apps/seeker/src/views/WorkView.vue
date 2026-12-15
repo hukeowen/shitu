@@ -96,7 +96,7 @@ const STEP_TEXT = { done: '已完成', now: '进行中', todo: '未开始' }
 const formBSteps = computed(() => {
   const s = status.value
   const idx = s === 'PRIVATE_PENDING' || s === 'PUBLIC_SEEKING' ? 1 : 0
-  return ['注册', s === 'PRIVATE_PENDING' ? label('UserStatus', 'PRIVATE_PENDING') : '待匹配', '报名', '入职'].map((t, i) => ({
+  return ['注册', s === 'PRIVATE_PENDING' ? label('UserStatus', 'PRIVATE_PENDING') : '找活', '报名', '入职'].map((t, i) => ({
     t,
     cls: i < idx ? ('done' as const) : i === idx ? ('now' as const) : ('todo' as const),
   }))
@@ -147,7 +147,7 @@ async function withdrawResign() {
 const cta = computed(() => {
   if (!profile.value || employed.value) return null
   if (applied.value) return status.value === 'PENDING_CONFIRM' && journey.pending ? { text: '去签署劳动合同', path: '/contracts/sign' } : null
-  return profile.value.canStartMatching ? { text: past.value ? '重新求职 · 去 AI 问薪' : '前往 AI 问薪匹配', path: '/match' } : null
+  return profile.value.canStartMatching ? { text: past.value ? '重新求职 · 去 AI 问薪' : '去 AI 问薪找活', path: '/match' } : null
 })
 </script>
 
@@ -222,8 +222,8 @@ const cta = computed(() => {
           </section>
 
           <section class="acard">
-            <div class="acard-hd"><h4>考勤说明</h4></div>
-            <p class="para">请假或旷工由驻场老师登记，会扣减预支所需的在岗日。</p>
+            <div class="acard-hd"><h4>请假和旷工</h4></div>
+            <p class="para">请假、旷工由驻场老师登记。这几天不算上班天数，预支工资要晚几天。</p>
           </section>
 
           <!-- 离职：申请入口与申请状态 -->
@@ -246,14 +246,14 @@ const cta = computed(() => {
                 <div class="kv"><dt>{{ byStaff ? '办理时间' : '提交时间' }}</dt><dd>{{ formatServerTime(resign.createdAt) }}</dd></div>
               </dl>
               <p v-if="resignState === 'pending'" class="rs-tip">{{ byStaff ? '项目经理审核通过后按离职日期生效，在这之前请照常上班。如有疑问请联系驻场老师。' : '审核结果会通过消息通知你。审核通过前、离职日期之前请照常上班。' }}</p>
-              <p v-else class="rs-tip">离职日期之前请照常上班。未结清的薪资预支会从最后一笔工资中扣除；离职生效后你会变为「{{ label('DomainTag', 'PUBLIC') }}」，可匹配全平台岗位。</p>
+              <p v-else class="rs-tip">离职日期之前请照常上班。未结清的薪资预支会从最后一笔工资中扣除；离职生效后你会变为「{{ label('DomainTag', 'PUBLIC') }}」，可以找全平台的岗位。</p>
               <van-button v-if="resignState === 'pending' && !byStaff" block class="mt" :loading="withdrawing" loading-text="撤回中…" @click="withdrawResign">撤回申请</van-button>
             </template>
 
             <template v-else>
               <p v-if="resign && resignState === 'refused'" class="rs-t">离职日期为 {{ monthDay(resign.resignDate) }} 的离职申请未通过，你仍然在岗</p>
               <p v-else-if="resign && resignState === 'withdrawn'" class="rs-t">你已撤回离职日期为 {{ monthDay(resign.resignDate) }} 的离职申请，继续在岗</p>
-              <p class="para">{{ resignState === 'refused' || resignState === 'withdrawn' ? '如仍需离职，可以重新申请。' : '打算离职的话，在这里提交申请，由项目经理审核。' }}离职生效后你会变为「{{ label('DomainTag', 'PUBLIC') }}」，可匹配全平台岗位。</p>
+              <p class="para">{{ resignState === 'refused' || resignState === 'withdrawn' ? '如仍需离职，可以重新申请。' : '打算离职的话，在这里提交申请，由项目经理审核。' }}离职生效后你会变为「{{ label('DomainTag', 'PUBLIC') }}」，可以找全平台的岗位。</p>
               <van-button block class="mt" @click="resignOpen = true">{{ resignState === 'refused' || resignState === 'withdrawn' ? '重新申请离职' : '申请离职' }}</van-button>
             </template>
           </section>
@@ -304,7 +304,7 @@ const cta = computed(() => {
                 <span>{{ STEP_TEXT[s.cls] }}</span>
               </li>
             </ol>
-            <p class="para">你当前尚未入职任何项目。完成 AI 问薪匹配后，可从推荐岗位中选择 1 个报名。</p>
+            <p class="para">你现在还没上班。先去找活，看中了就报名。</p>
             <p v-if="profile.status === 'PRIVATE_PENDING' && profile.boundCompanyName" class="para">服务公司：<b class="strong">{{ profile.boundCompanyName }}</b></p>
             <router-link v-if="journey.pendingRecs.length" to="/recommendations" class="link more">
               专属顾问为你推荐了 {{ journey.pendingRecs.length }} 个岗位<IconChevronRight :size="16" />
@@ -323,7 +323,7 @@ const cta = computed(() => {
               <div><dt>离职</dt><dd>{{ formatServerTime(past.endDate, false).slice(5) }}</dd></div>
             </dl>
             <p v-if="!applied" class="note after">
-              离职后你已转为「{{ label('DomainTag', profile.domainTag) }}」，{{ profile.domainTag === 'PUBLIC' ? '可匹配全平台所有劳务公司岗位。' : '可重新匹配岗位。' }}
+              离职后你已转为「{{ label('DomainTag', profile.domainTag) }}」，{{ profile.domainTag === 'PUBLIC' ? '可以找全平台所有劳务公司的岗位。' : '可以重新找活。' }}
             </p>
             <router-link to="/contracts" class="link more">查看历史合同<IconChevronRight :size="16" /></router-link>
           </section>

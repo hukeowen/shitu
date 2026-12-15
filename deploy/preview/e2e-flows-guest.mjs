@@ -31,11 +31,11 @@ export default (h) => {
       await ui.see('按住宿舍给你找')
       if (process.env.E2E_SHOTS) await ui.shot('/tmp/qc-2.png')
       await ui.click('没选错，继续')
-      await ui.see(/为你锁定|暂时没有/, 20000)
+      await ui.see(/给你找到|暂时没有/, 20000)
       if (sessions() !== 1) throw new Error('确认后应该正好提交一次匹配，实际 ' + sessions())
       const checks = String(one(`SELECT CAST(consistency_checks AS CHAR) FROM match_session WHERE user_id = '${uid}'`))
       for (const c of ['SALARY_GAP_LARGE', 'COMMUTE_LIVING_CONFLICT']) if (!checks.includes(c)) throw new Error(`库里没有记下 ${c}：${checks}`)
-      if (String(await ui.ev('document.body.innerText')).includes('为你锁定')) {
+      if (String(await ui.ev('document.body.innerText')).includes('给你找到')) {
         await ui.see('按你填写的最低要求匹配')
         await ui.see('已按住宿舍给你找')
         if (process.env.E2E_SHOTS) { await ui.ev(`document.querySelector('[data-testid="default-notes"]')?.scrollIntoView({ block: 'center' })`); await ui.sleep(400); await ui.shot('/tmp/qc-3.png') }
@@ -65,7 +65,9 @@ export default (h) => {
       await ui.goto('/r/' + channel)
       await ui.sleep(3000) // 启动页
       // 游客首页「开始匹配」直接进答题，不先登录
-      await ui.click('开始匹配')
+      for (const banned of ['访客', '游客', '怎么帮你找活', '没有岗位列表']) if (String(await ui.ev('document.body.innerText')).includes(banned)) throw new Error('首页还有解释规则 / 黑话的文案：' + banned)
+      if (process.env.E2E_SHOTS) await ui.shot('/tmp/gh-1.png')
+      await ui.click('马上找活')
       await ui.see('这次会给你找')
       await ui.see('不用先登录')
       if ((await ui.url()).startsWith('/login')) throw new Error('游客点「开始匹配」被带去了登录页')
@@ -97,8 +99,8 @@ export default (h) => {
       await ui.click('获取验证码')
       await h.solveCaptcha()
       await ui.clickSel('.agree .van-checkbox')
-      await ui.click('登录 / 注册并开始匹配')
-      await ui.see('为你锁定', 20000)
+      await ui.click('登录 / 注册，开始找活')
+      await ui.see('给你找到', 20000)
       if ((await ui.url()) !== '/match/result') throw new Error('登录后没有落到匹配结果页：' + (await ui.url()))
       await ui.see('查看并报名')
       // 正式结果页同样是三档匹配度 + 为什么推荐 + 风险提示，并且能改答案

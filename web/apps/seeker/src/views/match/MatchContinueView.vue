@@ -30,7 +30,7 @@ async function run() {
   if (locked.value) {
     try {
       await showConfirmDialog({
-        title: '暂不能重新匹配',
+        title: '暂不能重新找活',
         message: `${lockText.value}。`,
         confirmButtonText: appliedLock.value ? '查看我的报名' : '回首页',
         showCancelButton: appliedLock.value,
@@ -61,7 +61,7 @@ async function run() {
       void router.replace('/reports')
       return
     }
-    error.value = errorMessage(e, '匹配失败，请稍后重试')
+    error.value = errorMessage(e, '没找成，请稍后再试')
   }
 }
 void run()
@@ -74,10 +74,10 @@ function redo() {
 
 <template>
   <div class="cont">
-    <AppBar title="匹配结果" fallback="/" :on-back="() => router.replace('/')" />
+    <AppBar title="找到的岗位" fallback="/" :on-back="() => router.replace('/')" />
     <div v-if="error" class="state-block">
       <IconTriangleExclamationPoint :size="48" :stroke-width="1.5" />
-      <div class="state-block-t">没能接着匹配</div>
+      <div class="state-block-t">没能接着找</div>
       <div class="state-block-d">{{ error }}</div>
       <van-button type="primary" @click="redo">回去检查答案</van-button>
     </div>

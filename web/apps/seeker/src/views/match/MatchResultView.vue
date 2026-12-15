@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { showSuccessToast, showToast } from 'vant'
 import { errorMessage, seekerApi, useDict, type BrokerProgress, type MatchDismissReason, type MatchOutcome } from '@shitu/api-client'
-import { domainHint } from '@/utils/domain'
 import { IconChevronRight, IconCircleExclamationPoint, IconInbox, IconLock, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import { formatRelative, formatServerTime, untilText } from '@/utils/time'
 import AppBar from '@/components/AppBar.vue'
@@ -186,9 +185,9 @@ function rematch(field?: string) {
 
 <template>
   <div class="result">
-    <AppBar title="匹配结果" fallback="/" :on-back="() => router.replace('/')">
+    <AppBar title="找到的岗位" fallback="/" :on-back="() => router.replace('/')">
       <template #right>
-        <button v-if="!viewOnly && outcome" type="button" class="bar-act" @click="rematch()">重新匹配</button>
+        <button v-if="!viewOnly && outcome" type="button" class="bar-act" @click="rematch()">重新找</button>
       </template>
     </AppBar>
 
@@ -201,7 +200,7 @@ function rematch(field?: string) {
     </div>
     <div v-else-if="!outcome" class="state-block">
       <IconInbox :size="48" :stroke-width="1.5" />
-      <div class="state-block-t">还没有匹配结果</div>
+      <div class="state-block-t">还没有推荐的岗位</div>
       <div class="state-block-d">{{ viewOnly ? `${lockText}。` : '先完成 AI 问薪吧' }}</div>
       <van-button v-if="!viewOnly" type="primary" @click="router.replace('/match')">开始 AI 问薪</van-button>
     </div>
@@ -210,9 +209,8 @@ function rematch(field?: string) {
     <div v-else-if="outcome.matched && results.length" class="pad stack">
       <header class="hd">
         <div class="flex1">
-          <h1>{{ viewOnly ? `上次匹配到 ${results.length} 个岗位` : `为你锁定 ${results.length} 个岗位` }}</h1>
+          <h1>{{ viewOnly ? `上次找到 ${results.length} 个岗位` : `给你找到 ${results.length} 个岗位` }}</h1>
           <p>找的是{{ scopeText }} · {{ viewOnly ? '现在只能看' : '从中选 1 个报名' }}</p>
-          <p class="tag-hint">{{ domainHint(isPrivateScope ? 'PRIVATE' : 'PUBLIC') }}</p>
         </div>
         <span class="status-tag status-tag--info">{{ label('DomainTag', isPrivateScope ? 'PRIVATE' : 'PUBLIC') }}</span>
       </header>
@@ -221,7 +219,7 @@ function rematch(field?: string) {
         <IconLock :size="20" />
         <div class="flex1">
           <div class="tipbar-t">{{ lockText }}。</div>
-          <div class="tipbar-d">{{ employed ? '以下为上次的匹配结果，仅可查看岗位信息，不能报名。' : '以下岗位仅可查看、不能报名，报名进度请到「我的报名」查看。' }}</div>
+          <div class="tipbar-d">{{ employed ? '下面是上次找到的岗位，仅可查看岗位信息，不能报名。' : '以下岗位仅可查看、不能报名，报名进度请到「我的报名」查看。' }}</div>
         </div>
       </section>
 
@@ -257,9 +255,9 @@ function rematch(field?: string) {
       </div>
 
       <div class="note">
-        <b>{{ results.length < 3 ? '只给你看条件对得上的岗位。' : '只给你看 3 个，是故意的。' }}</b>这里没有岗位列表，答完 AI 问薪的题才会推荐，只推荐条件对得上的岗位。<template v-if="!viewOnly">都不满意可以重新匹配，次数不限。</template>
+        <b>这几个是和你条件最对得上的。</b><template v-if="!viewOnly">都不满意可以重新找，次数不限。</template>
       </div>
-      <van-button v-if="!viewOnly" block @click="rematch()">都不满意，重新匹配</van-button>
+      <van-button v-if="!viewOnly" block @click="rematch()">都不满意，重新找</van-button>
       <van-button v-else-if="appliedLock" block @click="router.push('/reports')">查看我的报名</van-button>
       <van-button v-else-if="employed" block @click="router.push('/work')">查看我的工作</van-button>
       <div class="page-bottom-gap"></div>
@@ -291,7 +289,7 @@ function rematch(field?: string) {
             <div class="state-block-t">{{ isPrivateScope ? '暂时没有条件对得上的岗位' : '暂时没有特别合适的岗位' }}</div>
             <template v-if="isPrivateScope">
               <div class="state-block-d">{{ company || '本公司' }}现在没有跟你条件对得上的岗位。</div>
-              <div class="state-block-d">为避免推荐「货不对板」的岗位，我们不展示低匹配结果。</div>
+              <div class="state-block-d">不太对得上的岗位，我们就不推给你了。</div>
             </template>
             <template v-else>
               <div class="state-block-d">{{ viewOnly ? `${lockText}。` : '可以把条件放宽一点再找一次，已经答过的不用重填。' }}</div>
@@ -327,7 +325,7 @@ function rematch(field?: string) {
             <span class="link">{{ journey.pendingRecs.length ? '去看看' : '查看' }}<IconChevronRight :size="16" /></span>
           </router-link>
           <div class="note">
-            <b>请保持手机畅通。</b>如推荐的岗位你仍不满意，顾问会为你开放全平台岗位匹配，可以在所有劳务公司的岗位中选择。
+            <b>请保持手机畅通。</b>如推荐的岗位你仍不满意，顾问会帮你开通全平台的岗位，所有劳务公司的岗位都能选。
           </div>
         </template>
         <van-button v-else-if="appliedLock" block @click="router.push('/reports')">查看我的报名</van-button>

@@ -167,7 +167,7 @@ const hasAdvance = computed(() => Number(slip.value?.advanceDeduct ?? 0) > 0)
             <div class="kv"><dt>个人所得税</dt><dd class="money">{{ fmtDeduct(slip.incomeTax) }}</dd></div>
             <div class="kv"><dt>其他扣款</dt><dd class="money">{{ fmtDeduct(slip.otherDeduct) }}</dd></div>
             <div class="kv adv">
-              <dt>薪资预支抵扣<span class="sub">{{ hasAdvance ? '发薪日系统自动抵扣已到账的薪资预支，不足部分结转下月' : '本月无预支抵扣' }}</span></dt>
+              <dt>薪资预支抵扣<span class="sub">{{ hasAdvance ? '发薪日自动扣掉已到账的薪资预支，不足部分结转下月' : '本月无预支抵扣' }}</span></dt>
               <dd class="money">{{ fmtDeduct(slip.advanceDeduct) }}</dd>
             </div>
             <div class="kv total"><dt>扣款合计</dt><dd class="money">{{ fmtDeduct(deduct) }}</dd></div>

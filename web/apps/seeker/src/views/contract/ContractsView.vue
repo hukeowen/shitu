@@ -95,7 +95,7 @@ function open(c: LaborContractView) {
 
         <section class="tipbar">
           <IconInfo :size="20" />
-          <div class="flex1"><div class="tipbar-d first"><b class="strong">合同会一直保留。</b>签约入职后合同显示「{{ label('ContractStatus', 'EFFECTIVE') }}」，离职后变为「{{ label('ContractStatus', 'TERMINATED') }}」；即使以后换了公司，以前签过的合同也都能在这里查到。</div></div>
+          <div class="flex1"><div class="tipbar-d first"><b class="strong">签过的合同都在这里，随时能看。</b>换了公司，以前的合同也还在。</div></div>
         </section>
         <p class="list-end">没有更多了</p>
         <div class="page-bottom-gap"></div>

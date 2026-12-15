@@ -79,8 +79,8 @@ function openDoc(kind: 'user' | 'privacy') {
     title: kind === 'user' ? '蓝职通用户协议' : '隐私政策',
     message:
       kind === 'user'
-        ? '蓝职通为求职者与劳务公司提供岗位匹配服务，平台不直接雇佣。完整协议以平台正式发布的版本为准。'
-        : '我们仅为提供匹配服务收集你的手机号等必要信息，敏感信息加密存储。完整隐私政策以平台正式发布的版本为准。',
+        ? '蓝职通为求职者与劳务公司提供找工作的服务，平台不直接雇佣。完整协议以平台正式发布的版本为准。'
+        : '我们只为了帮你找工作收集你的手机号等必要信息，敏感信息加密存储。完整隐私政策以平台正式发布的版本为准。',
     confirmButtonText: '我知道了',
   })
 }
@@ -137,19 +137,19 @@ function openDoc(kind: 'user' | 'privacy') {
         <div class="avatar">{{ channel.inviter.slice(0, 1) }}</div>
         <div class="flex1">
           <b>来源渠道：{{ channel.inviter }}</b>
-          <p>新用户注册后由 {{ channel.inviter }} 专属跟进，24 小时内联系你，优先匹配该公司岗位。已注册用户登录不改变原有归属。</p>
+          <p>新用户注册后由 {{ channel.inviter }} 专属跟进，24 小时内联系你，优先给你找这家公司的活。已注册用户登录不改变原有归属。</p>
         </div>
       </div>
 
       <div class="agree">
         <van-checkbox v-model="agreed" shape="square" icon-size="18px" aria-label="同意用户协议和隐私政策" />
         <span>
-          我已阅读并同意<a href="#" @click.prevent="openDoc('user')">《蓝职通用户协议》</a><a href="#" @click.prevent="openDoc('privacy')">《隐私政策》</a>，理解平台仅提供匹配服务、不直接雇佣。
+          我已阅读并同意<a href="#" @click.prevent="openDoc('user')">《蓝职通用户协议》</a><a href="#" @click.prevent="openDoc('privacy')">《隐私政策》</a>，知道平台只帮我找工作、不直接雇佣。
         </span>
       </div>
 
       <van-button type="primary" block size="large" class="submit" :loading="submitting" loading-text="登录中…" @click="submit">
-        登录 / 注册并开始匹配
+        登录 / 注册，开始找活
       </van-button>
 
       <ul class="points">
@@ -192,7 +192,7 @@ h1 { margin-top: var(--space-8); font-size: var(--font-size-title); font-weight:
 .agree { --van-checkbox-border-color: var(--text-3); display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-5); font-size: var(--font-size-aux); line-height: 20px; color: var(--text-2); }
 /* 勾选框本身 18px，用内边距把点击区撑到 44 */
 .agree :deep(.van-checkbox) { flex: none; padding: 13px; margin: -12px -5px -13px -13px; }
-.agree a { color: var(--primary-text); }
+.agree a { color: var(--primary-text); padding: 12px 2px; }
 .submit { margin-top: var(--space-5); }
 .points { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-6); font-size: var(--font-size-aux); color: var(--text-3); }
 .points li { display: flex; align-items: center; gap: var(--space-1); }
