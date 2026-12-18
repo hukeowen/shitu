@@ -58,7 +58,7 @@ public class DictController {
         s.put("QuizProfileField", ordered("job_history", "做过的工种", "job_reject", "绝对不做的工种", "last_salary", "上一份到手",
                 "salary_floor", "最低到手要求", "current_area", "现居区域", "commute", "通勤接受度", "commute_cond", "通勤追问",
                 "relocate", "外派范围", "age", "年龄", "work_conditions", "工作条件接受度", "living_plan", "居住安排",
-                "available_time", "到岗时间",
+                "available_time", "到岗时间", "health", "身体情况",
                 "accept_factory", "进厂意愿（旧）", "locked_region", "地域锁定（旧）", "expect_job_type", "想做的工种（旧）",
                 "expect_salary", "工资要求（旧）", "shift_pref", "班次（旧）", "shift_matrix", "班次接受度（旧）", "dorm_req", "住宿（旧）",
                 "work_years", "经验（旧）"));
@@ -66,9 +66,10 @@ public class DictController {
         s.put("QuizQuestionType", ordered("JUDGE", "判断题", "CHOICE", "单选题", "MULTI", "多选题", "AREA", "区域选择", "NUMBER", "数字题",
                 "MATRIX", "矩阵题"));
         // D-65 画像与匹配结果里的取值
-        s.put("MatchLevel", ordered("HIGH", "匹配度较高", "MEDIUM", "匹配度中等", "LOW", "匹配度一般"));
+        s.put("MatchLevel", ordered("HIGH", "很合适", "MEDIUM", "比较合适", "LOW", "基本合适"));
         s.put("SalaryRange", ordered("BELOW_4000", "4000 以下", "R4000_5000", "4000—5000", "R5000_6000", "5000—6000",
-                "R6000_8000", "6000—8000", "R8000_10000", "8000—10000", "ABOVE_10000", "10000 以上", "UNKNOWN", "不确定"));
+                "R6000_8000", "6000—8000", "R8000_10000", "8000—10000", "ABOVE_10000", "10000 以上",
+                "BELOW_5000", "5000 以下", "R5000_7000", "5000—7000", "ABOVE_7000", "7000 以上", "UNKNOWN", "不确定"));
         s.put("CommuteAccept", ordered("WITHIN_30MIN", "30 分钟内", "WITHIN_60MIN", "60 分钟内", "DORM", "能住宿舍", "FLEXIBLE", "看情况"));
         s.put("CommuteCond", ordered("FARTHER", "通勤再远一点", "DORM", "可以住宿舍", "RELOCATE", "可以外派", "UNCLEAR", "说不清"));
         s.put("RelocateAccept", ordered("NONE", "不外派", "SAME_CITY", "同市", "SAME_PROVINCE", "省内", "OTHER_PROVINCE", "外省", "UNSURE", "说不清"));
@@ -76,7 +77,10 @@ public class DictController {
         s.put("WorkCondition", ordered("DAY", "白班", "NIGHT", "夜班 / 两班倒", "STAND", "站班", "SIT", "坐班", "OVERTIME", "加班", "PHYSICAL", "体力活"));
         s.put("ConditionFollowUp", ordered("SUBSIDY_BETTER", "补贴高一点", "OCCASIONALLY_OK", "偶尔可以", "COMP_TIME", "有调休", "UNCLEAR", "说不清"));
         s.put("LivingPlan", ordered("HOME", "住家里 / 亲戚家，每天通勤", "DORM", "住厂里宿舍", "RENT", "自己租房", "UNSURE", "还没想好"));
-        s.put("AvailableTime", ordered("ANYTIME", "随时可以", "WITHIN_WEEK", "一周内", "WITHIN_MONTH", "一个月内", "UNSURE", "还不确定"));
+        s.put("Health", ordered("GOOD", "能正常上班", "MINOR", "有点小毛病，不影响干活", "LIMITED", "有些活干不了", "TALK", "想当面说"));
+        s.put("NoMatchCause", ordered("SUPPLY_SHORT", "岗位供给不足", "NO_JOB_IN_AREA", "所在区域没有岗位", "SALARY_FLOOR_HIGH", "工资底线过高",
+                "HARD_FILTER", "硬条件卡得多", "RULE_STRICT", "匹配规则过严"));
+        s.put("AvailableTime", ordered("ANYTIME", "三天内", "WITHIN_WEEK", "一周内", "WITHIN_MONTH", "一个月内", "UNSURE", "还不确定"));
         s.put("MatchDefaultFlag", ordered("NEWBIE_DEFAULT", "按新手友好岗位推荐", "SALARY_DEFAULT", "工资底线按默认处理",
                 "COMMUTE_DEFAULT", "按通勤可协商推荐", "RELOCATE_DEFAULT", "外派范围按同市和省内", "CONDITION_DEFAULT", "有条件选了看情况",
                 "LIVING_DEFAULT", "按有住宿条件推荐", "ARRIVAL_DEFAULT", "按一周内可到岗"));

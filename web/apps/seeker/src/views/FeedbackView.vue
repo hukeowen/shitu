@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { showToast } from 'vant'
 import { errorMessage, seekerApi, useDict, type FeedbackCategory, type FeedbackStatus, type MyFeedback } from '@shitu/api-client'
 import { IconCheck, IconInbox, IconInfo, IconTriangleExclamationPoint } from '@shitu/ui-icons'
+import AppBar from '@/components/AppBar.vue'
 import { formatServerTime } from '@/utils/time'
 
 /**
@@ -100,7 +101,7 @@ const TONE: Record<FeedbackStatus, string> = { OPEN: 'status-tag--warning', REPL
 
 <template>
   <div class="fb">
-    <van-nav-bar title="问题反馈" fixed placeholder safe-area-inset-top z-index="50" />
+    <AppBar title="问题反馈" fallback="/me" />
 
     <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
       <div class="pad stack">

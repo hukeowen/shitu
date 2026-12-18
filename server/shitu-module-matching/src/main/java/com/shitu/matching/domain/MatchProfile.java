@@ -42,6 +42,7 @@ import java.util.Map;
  * @param conditionNotes  选「看情况」的条件 → 追问答案编码（SUBSIDY_BETTER / OCCASIONALLY_OK / COMP_TIME / UNCLEAR），键为 {@link Condition} 名
  * @param livingPlan      上班后居住安排
  * @param availableTime   最快到岗时间
+ * @param health          身体情况（题库 v4）；没问过为 null。只给对接的招聘老师参考，不参与过滤和打分
  * @param defaultFlags    本次画像用到的默认策略标记（见 {@link Flags}）
  * @param lng             用户定位（可空）
  * @param lat             用户定位
@@ -55,8 +56,8 @@ public record MatchProfile(int profileVersion, List<JobType> jobHistory, List<Jo
                            RelocateAccept relocateAccept, Integer age,
                            Accept shiftAccept, Accept nightShiftAccept, Accept standAccept, Accept sitAccept,
                            Accept overtimeAccept, Accept physicalAccept, Map<String, String> conditionNotes,
-                           LivingPlan livingPlan, AvailableTime availableTime, List<String> defaultFlags,
-                           BigDecimal lng, BigDecimal lat, LegacyProfile legacy) {
+                           LivingPlan livingPlan, AvailableTime availableTime, Health health,
+                           List<String> defaultFlags, BigDecimal lng, BigDecimal lat, LegacyProfile legacy) {
 
     public static final int VERSION = 3;
     public static final String SALARY_UNKNOWN = "UNKNOWN";
@@ -83,6 +84,9 @@ public record MatchProfile(int profileVersion, List<JobType> jobHistory, List<Jo
 
     /** 最快到岗：随时 / 一周内 / 一个月内 / 还不确定（按一周内处理）。 */
     public enum AvailableTime { ANYTIME, WITHIN_WEEK, WITHIN_MONTH, UNSURE }
+
+    /** 身体情况（D-79）：能正常上班 / 有点小毛病不影响干活 / 有些活干不了 / 想和招聘老师当面说。只问能不能干活，不问病名。 */
+    public enum Health { GOOD, MINOR, LIMITED, TALK }
 
     /** 第 5 题的六项工作条件（矩阵题的行，行编码即枚举名）。 */
     public enum Condition {
@@ -143,6 +147,18 @@ public record MatchProfile(int profileVersion, List<JobType> jobHistory, List<Jo
             case PHYSICAL -> physicalAccept;
         };
         return a == null ? Accept.ACCEPT : a;
+    }
+
+    /** 这项工作条件问过没有（题库 v4 只问四项，白班、坐班没问）。 */
+    public boolean asked(Condition c) {
+        return switch (c) {
+            case DAY -> shiftAccept;
+            case NIGHT -> nightShiftAccept;
+            case STAND -> standAccept;
+            case SIT -> sitAccept;
+            case OVERTIME -> overtimeAccept;
+            case PHYSICAL -> physicalAccept;
+        } != null;
     }
 
     /** 到岗时间按默认策略折算：还不确定 = 一周内。 */
@@ -299,6 +315,7 @@ public record MatchProfile(int profileVersion, List<JobType> jobHistory, List<Jo
         b.conditionNotes = conditionNotes == null ? new LinkedHashMap<>() : new LinkedHashMap<>(conditionNotes);
         b.livingPlan = livingPlan;
         b.availableTime = availableTime;
+        b.health = health;
         b.defaultFlags = new ArrayList<>(defaultFlags);
         b.lng = lng;
         b.lat = lat;
@@ -329,6 +346,7 @@ public record MatchProfile(int profileVersion, List<JobType> jobHistory, List<Jo
         public Map<String, String> conditionNotes = new LinkedHashMap<>();
         public LivingPlan livingPlan;
         public AvailableTime availableTime;
+        public Health health;
         public List<String> defaultFlags = new ArrayList<>();
         public BigDecimal lng;
         public BigDecimal lat;
@@ -350,7 +368,7 @@ public record MatchProfile(int profileVersion, List<JobType> jobHistory, List<Jo
             return new MatchProfile(VERSION, jobHistory, jobReject, jobNewbie, lastSalaryRange, salaryFloorMin,
                     salaryFloorMax, salaryUnsure, currentArea, commuteAccept, commuteCond, relocateAccept, age,
                     shiftAccept, nightShiftAccept, standAccept, sitAccept, overtimeAccept, physicalAccept,
-                    conditionNotes, livingPlan, availableTime, defaultFlags, lng, lat, legacy);
+                    conditionNotes, livingPlan, availableTime, health, defaultFlags, lng, lat, legacy);
         }
     }
 }

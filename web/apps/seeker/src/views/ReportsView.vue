@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { errorMessage, seekerApi, useDict, type ApplicationStatus, type MyApplication } from '@shitu/api-client'
 import { IconChevronRight, IconInbox, IconTriangleExclamationPoint } from '@shitu/ui-icons'
+import AppBar from '@/components/AppBar.vue'
 import CancelRequestBlock from '@/components/CancelRequestBlock.vue'
 import DeadlineBar from '@/components/DeadlineBar.vue'
 import ComplaintPopup from '@/components/ComplaintPopup.vue'
@@ -73,7 +74,7 @@ const counts = computed(() => {
 })
 /** 没有进行中的报名、也没在岗时才能重新匹配（否则 AI 问薪是锁着的，不给按钮） */
 const canRematch = computed(() => !list.value.some((a) => ACTIVE.includes(a.status)))
-/** 安慰语和「马上重新找活」只挂在最近一次结束的报名上，列表里不出现一排主按钮 */
+/** 安慰语和「马上重新找工作」只挂在最近一次结束的报名上，列表里不出现一排主按钮 */
 const comfortId = computed(() => {
   if (!canRematch.value) return ''
   const ended = list.value.filter((a) => ENDED.includes(a.status))
@@ -117,7 +118,7 @@ function openComplain(a: MyApplication) {
 
 <template>
   <div class="reports">
-    <van-nav-bar title="我的报名" fixed placeholder safe-area-inset-top z-index="50" />
+    <AppBar title="求职进程" fallback="/" />
     <van-tabs v-model:active="tab" sticky offset-top="44" shrink class="seg-tabs">
       <van-tab v-for="k in TAB_ORDER" :key="k" :name="k" :title="`${tabLabel(k)} ${counts[k]}`" />
     </van-tabs>
@@ -152,7 +153,7 @@ function openComplain(a: MyApplication) {
             <div v-if="a.notice && a.status !== 'PENDING_INTERVIEW'" class="kv"><dt>面试时间</dt><dd>{{ formatServerTime(a.notice.interviewAt) }}</dd></div>
             <div class="kv"><dt>当前状态</dt><dd>{{ stateText(a) }}</dd></div>
             <div v-if="a.endReason && a.endReason !== 'CANCEL_APPLICATION'" class="kv"><dt>原因</dt><dd>{{ label('LifecycleEvent', a.endReason) }}</dd></div>
-            <div v-else-if="a.endReason" class="kv"><dt>说明</dt><dd>驻场老师已取消这次报名，你可以重新找活</dd></div>
+            <div v-else-if="a.endReason" class="kv"><dt>说明</dt><dd>驻场老师已取消这次报名，你可以重新找工作</dd></div>
           </dl>
 
           <!-- 面试须知只给「待面试」；面试已通过的报名只留一个详情入口 -->
@@ -174,8 +175,8 @@ function openComplain(a: MyApplication) {
           />
           <template v-else-if="a.status === 'EMPLOYED'"></template>
           <div v-else-if="a.applicationId === comfortId" class="comfort">
-            <p class="comfort-t">别急，好活还有很多</p>
-            <van-button type="primary" block @click="router.push('/match')">马上重新找活</van-button>
+            <p class="comfort-t">别急，好岗位还有很多</p>
+            <van-button type="primary" block @click="router.push('/match')">马上重新找工作</van-button>
           </div>
           <p v-else-if="ENDED.includes(a.status)" class="note ended">这次报名已经结束了。</p>
           <button type="button" class="cmp-link" @click="openComplain(a)">岗位与描述不符？投诉该岗位<IconChevronRight :size="16" /></button>
@@ -187,7 +188,7 @@ function openComplain(a: MyApplication) {
         <div class="state-block-t">{{ tab === 'ALL' ? '还没有报名记录' : `没有「${tabLabel(tab)}」的报名` }}</div>
         <div v-if="tab === 'ALL'" class="state-block-d">完成 AI 问薪后，从推荐岗位里选 1 个报名</div>
         <van-button v-if="tab === 'ALL'" type="primary" @click="router.push('/match')">去 AI 问薪</van-button>
-        <van-button v-else-if="canRematch" type="primary" @click="router.push('/match')">去找活</van-button>
+        <van-button v-else-if="canRematch" type="primary" @click="router.push('/match')">去找工作</van-button>
         <van-button v-else type="primary" @click="tab = 'ALL'">看全部报名</van-button>
       </div>
     </van-pull-refresh>
@@ -202,7 +203,7 @@ function openComplain(a: MyApplication) {
 </template>
 
 <style scoped>
-.reports { min-height: var(--page-h-tabbar); --van-loading-spinner-color: var(--primary); }
+.reports { min-height: 100vh; --van-loading-spinner-color: var(--primary); }
 .body { min-height: 60vh; }
 .facts { margin-top: var(--space-3); border-top: 1px solid var(--divider); }
 /* 长地址折行时两行尽量等长，不留孤字 */

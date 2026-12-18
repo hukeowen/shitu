@@ -62,12 +62,12 @@ export const V3_FIELDS: FieldMeta[] = [
   {
     field: 'job_history',
     label: '做过的工种',
-    desc: '多选：做过的工种软加分；选「都没做过」按新手处理，优先推新手友好、提供培训的岗位。选项只列平台当前有在招岗位的工种',
+    desc: '多选：做过的工种软加分；选「都没做过」按新手处理，优先推新手友好、提供培训的岗位。题库 v4 起用三个大类（GRP_LINE / GRP_SKILLED / GRP_OTHER，后台展开成具体工种），求职者一屏最多看到 4 个选项',
     kind: 'job',
     v3: true,
     fixedType: 'MULTI',
     role: 'SOFT_WEIGHT',
-    values: dictAll('JobType', [{ value: CODE_NONE_DONE, label: '都没做过' }]),
+    values: dictAll('JobType', [{ value: 'GRP_LINE', label: '流水线普工（大类）' }, { value: 'GRP_SKILLED', label: '带技术的工种（大类）' }, { value: 'GRP_OTHER', label: '其他（大类）' }, { value: CODE_NONE_DONE, label: '都没做过' }]),
   },
   {
     field: 'job_reject',
@@ -77,7 +77,7 @@ export const V3_FIELDS: FieldMeta[] = [
     v3: true,
     fixedType: 'MULTI',
     role: 'HARD_FILTER',
-    values: dictAll('JobType', [{ value: CODE_NONE, label: '没有' }]),
+    values: dictAll('JobType', [{ value: 'GRP_LINE', label: '流水线普工（大类）' }, { value: 'GRP_SKILLED', label: '带技术的工种（大类）' }, { value: 'GRP_OTHER', label: '其他（大类）' }, { value: CODE_NONE, label: '没有' }]),
   },
   {
     field: 'last_salary',
@@ -120,7 +120,8 @@ export const V3_FIELDS: FieldMeta[] = [
     role: 'HARD_FILTER',
     values: dictAll('WorkCondition'),
   },
-  { field: 'living_plan', label: '居住安排', desc: '单选：上班后打算住哪儿。选「住厂里宿舍」而岗位不提供宿舍的不推荐', kind: 'enum', v3: true, role: 'SOFT_WEIGHT', values: dictAll('LivingPlan') },
+  { field: 'living_plan', label: '居住安排', desc: '单选：上班后打算住哪儿。选「住厂里宿舍」而岗位不提供宿舍的不推荐。题库 v4 起不再问这道题（可以不设）', kind: 'enum', v3: true, role: 'SOFT_WEIGHT', values: dictAll('LivingPlan') },
+  { field: 'health', label: '身体情况', desc: '单选：身体情况能不能正常上班。只问能不能干活，不问病名；不参与过滤和打分，对接的招聘老师能看到（可以不设）', kind: 'enum', v3: true, role: 'SOFT_WEIGHT', values: dictAll('Health') },
   { field: 'available_time', label: '到岗时间', desc: '单选：最快什么时候能到岗。比岗位最晚到岗要求晚的不推荐；「还不确定」按一周内处理', kind: 'enum', v3: true, role: 'HARD_FILTER', values: dictAll('AvailableTime') },
 ]
 
@@ -179,7 +180,7 @@ export const LEGACY_FIELDS: FieldMeta[] = [
 ]
 
 /** 题库 v3 必须有的题（后端 ProfileBuilder.V3_REQUIRED；三道追问和「上一份到手」可以不设） */
-export const V3_REQUIRED = ['job_history', 'salary_floor', 'current_area', 'commute', 'age', 'work_conditions', 'living_plan', 'available_time']
+export const V3_REQUIRED = ['job_history', 'salary_floor', 'current_area', 'commute', 'age', 'work_conditions', 'available_time']
 export const LEGACY_REQUIRED = ['accept_factory', 'locked_region']
 
 /** 这套题是不是题库 v3 的结构：有「做过的工种」，或者是空的 / 只有两套都有的字段（按新结构建） */
@@ -279,6 +280,8 @@ export interface EditQuestion {
   min: number | undefined
   max: number | undefined
   unit: string
+  /** 年龄题让求职者选出生年月、自动换算年龄（题库 v4，config.input = BIRTH_YM） */
+  birth: boolean
   /** 矩阵题选「看情况」时的追问题干，和追问的固定选项（空 = 自由填写，旧题库的做法） */
   followUp: string
   followUpOptions: EditFollowUp[]
@@ -322,6 +325,7 @@ export function toEditQuestion(q: QuizQuestion): EditQuestion {
     min: c?.min ?? undefined,
     max: c?.max ?? undefined,
     unit: c?.unit ?? '',
+    birth: c?.input === 'BIRTH_YM',
     followUp: c?.followUp ?? '',
     followUpOptions: (c?.followUpOptions ?? []).map((o) => ({ key: nextKey(), code: o.code ?? '', label: o.label ?? '' })),
     maxPick: c?.maxPick ?? undefined,
@@ -393,6 +397,7 @@ export function blankQuestion(field: string, v3: boolean, groupNo: number): Edit
     min: undefined,
     max: undefined,
     unit: '',
+    birth: false,
     followUp: '',
     followUpOptions: [],
     maxPick: undefined,
@@ -411,7 +416,7 @@ const trimOrUndef = (s: string) => (s.trim() ? s.trim() : undefined)
 /** 一道题的题型参数；没有任何参数返回 undefined（库里存 null） */
 function toConfig(q: EditQuestion): QuizQuestionConfig | undefined {
   const c: QuizQuestionConfig = {}
-  if (q.questionType === 'NUMBER') Object.assign(c, { min: q.min, max: q.max, unit: trimOrUndef(q.unit) })
+  if (q.questionType === 'NUMBER') Object.assign(c, { min: q.min, max: q.max, unit: trimOrUndef(q.unit), ...(q.birth && q.profileField === 'age' ? { input: 'BIRTH_YM' } : {}) })
   if (q.questionType === 'MATRIX') {
     if (q.followUp.trim()) c.followUp = q.followUp.trim()
     if (q.followUpOptions.length) c.followUpOptions = q.followUpOptions.map((o) => ({ code: o.code.trim(), label: o.label.trim() }))

@@ -30,7 +30,7 @@ async function run() {
   if (locked.value) {
     try {
       await showConfirmDialog({
-        title: '暂不能重新找活',
+        title: '暂不能重新找工作',
         message: `${lockText.value}。`,
         confirmButtonText: appliedLock.value ? '查看我的报名' : '回首页',
         showCancelButton: appliedLock.value,

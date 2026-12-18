@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { showDialog, showToast } from 'vant'
 import type { FieldInstance } from 'vant'
 import { errorMessage, seekerApi } from '@shitu/api-client'
-import { BrandMark, IconCheck } from '@shitu/ui-icons'
 import AppBar from '@/components/AppBar.vue'
 import CaptchaDialog from '@/components/CaptchaDialog.vue'
 import { useSmsSender } from '@/composables/useSmsSender'
@@ -30,6 +29,10 @@ const codeValid = computed(() => /^\d{6}$/.test(code.value))
 const sentTo = ref('')
 /** 从实名「找回旧号」进入：提示用旧手机号登录 */
 const fromOld = computed(() => route.query.old === '1')
+/** 首页两个入口（D-78）：已有账号登录 / 注册账号。两条路都是手机号 + 验证码，只是标题和按钮的说法不同 */
+const mode = computed(() => (route.query.mode === 'login' ? 'login' : route.query.mode === 'register' ? 'register' : 'both'))
+const heading = computed(() => (fromOld.value ? '用旧手机号登录' : mode.value === 'login' ? '已有账号登录' : mode.value === 'register' ? '注册账号' : '手机号登录 / 注册'))
+const submitText = computed(() => (mode.value === 'login' ? '登录' : mode.value === 'register' ? '注册' : '登录 / 注册'))
 
 const sms = useSmsSender(seekerApi, (r) => {
   sentTo.value = phone.value.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2')
@@ -43,7 +46,6 @@ const sms = useSmsSender(seekerApi, (r) => {
 const captcha = sms.captcha
 
 const digits = (v: string) => v.replace(/\D/g, '')
-const points = ['手机号直接注册', '实名后才能报名', '顾问一对一跟进']
 
 function sendCode() {
   if (!phoneValid.value) {
@@ -88,13 +90,10 @@ function openDoc(kind: 'user' | 'privacy') {
 
 <template>
   <div class="login">
-    <AppBar title="登录 / 注册" />
+    <AppBar :title="heading" />
     <div class="body">
-      <div class="brand"><BrandMark :size="48" /><span>蓝职通</span></div>
-      <p class="slogan">找工作，先问问薪资。<br />回答几个问题，马上看到适合你的岗位</p>
-
-      <h1>{{ fromOld ? '用旧手机号登录' : '手机号登录 / 注册' }}</h1>
-      <p class="sub">{{ fromOld ? '请输入当初实名认证时使用的手机号，登录后即可继续' : '没注册过的手机号，验证后自动注册，不用设密码' }}</p>
+      <h1>{{ heading }}</h1>
+      <p class="sub">{{ fromOld ? '请输入当初实名认证时使用的手机号' : '输入手机号，收验证码，不用设密码' }}</p>
 
       <van-field
         v-model="phone"
@@ -137,24 +136,20 @@ function openDoc(kind: 'user' | 'privacy') {
         <div class="avatar">{{ channel.inviter.slice(0, 1) }}</div>
         <div class="flex1">
           <b>来源渠道：{{ channel.inviter }}</b>
-          <p>新用户注册后由 {{ channel.inviter }} 专属跟进，24 小时内联系你，优先给你找这家公司的活。已注册用户登录不改变原有归属。</p>
+          <p>注册后由 {{ channel.inviter }} 专人跟进，24 小时内联系你。</p>
         </div>
       </div>
 
       <div class="agree">
         <van-checkbox v-model="agreed" shape="square" icon-size="18px" aria-label="同意用户协议和隐私政策" />
         <span>
-          我已阅读并同意<a href="#" @click.prevent="openDoc('user')">《蓝职通用户协议》</a><a href="#" @click.prevent="openDoc('privacy')">《隐私政策》</a>，知道平台只帮我找工作、不直接雇佣。
+          我已阅读并同意<a href="#" @click.prevent="openDoc('user')">《蓝职通用户协议》</a><a href="#" @click.prevent="openDoc('privacy')">《隐私政策》</a>。
         </span>
       </div>
 
-      <van-button type="primary" block size="large" class="submit" :loading="submitting" loading-text="登录中…" @click="submit">
-        登录 / 注册，开始找活
+      <van-button type="primary" block size="large" class="submit" data-testid="login-submit" :loading="submitting" loading-text="请稍等…" @click="submit">
+        {{ submitText }}
       </van-button>
-
-      <ul class="points">
-        <li v-for="p in points" :key="p"><IconCheck :size="16" />{{ p }}</li>
-      </ul>
     </div>
 
     <CaptchaDialog
@@ -171,10 +166,7 @@ function openDoc(kind: 'user' | 'privacy') {
 <style scoped>
 .login { min-height: 100vh; background: var(--bg-card); }
 .body { padding: var(--space-6) var(--space-page) calc(var(--space-6) + env(safe-area-inset-bottom)); }
-/* 品牌字标：全站只有启动屏和登录页用这个字号 */
-.brand { display: flex; align-items: center; gap: var(--space-3); font-size: 24px; font-weight: var(--font-weight-semibold); color: var(--text-1); }
-.slogan { margin-top: var(--space-3); font-size: var(--font-size-aux); line-height: 20px; color: var(--text-3); }
-h1 { margin-top: var(--space-8); font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); line-height: 26px; color: var(--text-1); }
+h1 { margin-top: var(--space-2); font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); line-height: 26px; color: var(--text-1); }
 .sub { margin-top: var(--space-1); font-size: var(--font-size-aux); line-height: 20px; color: var(--text-2); }
 .fld { margin-top: var(--space-4); padding: 0; }
 .fld :deep(.van-field__label) { margin-bottom: var(--space-2); font-size: var(--font-size-aux); font-weight: var(--font-weight-medium); }
@@ -194,7 +186,4 @@ h1 { margin-top: var(--space-8); font-size: var(--font-size-title); font-weight:
 .agree :deep(.van-checkbox) { flex: none; padding: 13px; margin: -12px -5px -13px -13px; }
 .agree a { color: var(--primary-text); padding: 12px 2px; }
 .submit { margin-top: var(--space-5); }
-.points { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-6); font-size: var(--font-size-aux); color: var(--text-3); }
-.points li { display: flex; align-items: center; gap: var(--space-1); }
-.points svg { color: var(--success-text); }
 </style>

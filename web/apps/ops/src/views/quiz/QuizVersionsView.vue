@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { errorMessage, opsApi, type QuizFunnel, type QuizView } from '@shitu/api-client'
+import { dictLabel, errorMessage, opsApi, type QuizFunnel, type QuizView } from '@shitu/api-client'
 import { IconChartColumn, IconClipboardList, IconInbox, IconListFilter, IconPlus, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import { confirmInBox, isNetwork } from '@/composables/boxSubmit'
 import { QUIZ_PUBLISH_ROLES } from '@/router/menu'
@@ -87,8 +87,28 @@ const quality = computed(() => {
     sessions: f.sessions,
     items: [
       { key: 'default', label: '用了默认策略', hint: '有题选了「不确定 / 都可以」，系统按默认值推荐', n: f.sessionsDefault ?? 0, of: f.sessions, pct: d, target: 35, hot: d != null && f.sessions >= 10 && d > 35 },
-      { key: 'check', label: '答案对不上被提示', hint: '工资底线比上一份高两档以上，或选了 30 分钟内通勤又住宿舍', n: f.sessionsInconsistent ?? 0, of: f.sessionsChecked ?? 0, pct: c, target: 10, hot: c != null && (f.sessionsChecked ?? 0) >= 10 && c > 10 },
+      { key: 'check', label: '答案对不上被提示', hint: '工资底线比上一份高两档以上（旧题库还包括选了 30 分钟内通勤又住宿舍）', n: f.sessionsInconsistent ?? 0, of: f.sessionsChecked ?? 0, pct: c, target: 10, hot: c != null && (f.sessionsChecked ?? 0) >= 10 && c > 10 },
     ],
+  }
+})
+/** D-79 没匹配到岗位的原因：缺岗位该去招商，规则严该调参数，条件卡得多该改题 */
+const CAUSE_HINT: Record<string, string> = {
+  SUPPLY_SHORT: '范围内没有在招岗位，或在招的都招满 / 公司异常 / 岗位标签没填全 → 该补岗位',
+  NO_JOB_IN_AREA: '把通勤、外地放开就有岗位 → 他所在的地方缺岗位',
+  SALARY_FLOOR_HIGH: '把工资底线放开就有岗位 → 岗位工资够不着他的要求',
+  HARD_FILTER: '工作条件、不想做的工种、年龄、到岗时间把岗位卡没了',
+  RULE_STRICT: '有岗位通过了全部硬条件，只是分数没到展示线 → 该看打分参数',
+}
+const noMatch = computed(() => {
+  const f = funnel.value
+  if (!f || f.sessionsNoMatch == null || !f.noMatchCauses) return null
+  const total = f.sessionsNoMatch
+  const known = Object.values(f.noMatchCauses).reduce((a, b) => a + b, 0)
+  return {
+    total,
+    sessions: f.sessions ?? 0,
+    old: Math.max(0, total - known),
+    items: Object.entries(f.noMatchCauses).map(([code, n]) => ({ code, n, label: dictLabel('NoMatchCause', code) || code, hint: CAUSE_HINT[code] ?? '', pct: total > 0 ? Math.round((n / total) * 100) : null })),
   }
 })
 const funnelEmpty = computed(() => !!funnel.value && funnel.value.opened === 0 && funnel.value.submitted === 0)
@@ -344,6 +364,21 @@ async function publish(v: QuizView) {
       </div>
     </div>
 
+    <div v-if="noMatch" class="card steps" data-testid="nomatch-stats">
+      <div class="card__hd"><h3>没匹配到岗位的原因</h3><span class="t-xs">近 {{ funnel?.days }} 天 · {{ noMatch.sessions }} 次匹配里有 {{ noMatch.total }} 次没匹配到 · 求职者端只提示先放宽哪一条，不显示这里的原因</span></div>
+      <p v-if="!noMatch.total" class="t-xs steps-note">这段时间每次匹配都有岗位。</p>
+      <template v-else>
+        <div class="qq qq--5">
+          <div v-for="it in noMatch.items" :key="it.code" class="qq__it">
+            <div class="qq__label">{{ it.label }}</div>
+            <div class="qq__num tnum">{{ it.n }}<span class="t-xs"> 次{{ it.pct == null ? '' : ` · ${it.pct}%` }}</span></div>
+            <div class="t-xs qq__hint">{{ it.hint }}</div>
+          </div>
+        </div>
+        <p v-if="noMatch.old" class="t-xs steps-note">另有 {{ noMatch.old }} 次是记录原因之前的匹配，没有原因。</p>
+      </template>
+    </div>
+
     <div v-if="funnel?.dismiss" class="card steps" data-testid="dismiss-stats">
       <div class="card__hd"><h3>推荐被说「不合适」</h3><span class="t-xs">近 {{ funnel.days }} 天 · 求职者在匹配结果页点「这个不合适」并选的原因 · 用来检查岗位标签和题目问得准不准</span></div>
       <p v-if="!funnel.dismiss.total" class="t-xs steps-note">这段时间还没有人点「这个不合适」。</p>
@@ -405,6 +440,7 @@ async function publish(v: QuizView) {
 .qq__label { font-size: var(--font-size-body); color: var(--text-2); }
 .qq__num { font-size: var(--font-size-h2); line-height: 32px; font-weight: var(--font-weight-semibold); color: var(--text-1); }
 .qq__hint { color: var(--text-3); }
+.qq--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .fn-wait { height: 160px; }
 .fn-legend { margin-bottom: var(--space-2); }
 .fn-swatch { background: var(--chart-1); }

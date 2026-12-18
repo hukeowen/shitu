@@ -27,7 +27,7 @@ public final class ReasonText {
     /** 兜底的风险提示：没有别的可说时也要提醒以实际为准。 */
     public static final String FALLBACK_RISK = "工资、班次等实际情况以岗位详情和驻场确认为准。";
     /** 新手但本次没有新手友好的岗位。 */
-    public static final String NO_NEWBIE_JOB = "暂无新手友好岗位，可放宽工资或地点条件后重新匹配。";
+    public static final String NO_NEWBIE_JOB = "暂无新手友好岗位，可放宽工资或地点条件后再匹配。";
     private static final int MAX_RISKS = 4;
 
     private ReasonText() {
@@ -136,6 +136,9 @@ public final class ReasonText {
         if (e.newbieFit() || p.jobNewbie()) {
             r.add("建议报名前确认培训安排和实际工作内容。");
         }
+        if (p.health() == MatchProfile.Health.LIMITED && j.physicalLevel() == com.shitu.common.enums.PhysicalLevel.HIGH) {
+            r.add(0, "该岗位体力要求较高，报名前请先和招聘老师说明身体情况。");
+        }
         if (r.isEmpty()) {
             r.add(FALLBACK_RISK);
         }
@@ -160,8 +163,8 @@ public final class ReasonText {
         }
         if (p.hasFlag(Flags.SALARY)) {
             n.add(p.salaryFloorMin() != null
-                    ? "你没确定最低到手工资，先按你上一份的工资档推荐；重新答题可以修改。"
-                    : "按平台同类岗位默认工资区间推荐；重新答题可以填写最低要求。");
+                    ? "你没确定最低到手工资，先按你上一份的工资档推荐。"
+                    : "按平台同类岗位默认工资区间推荐。");
         }
         if (p.hasFlag(Flags.COMMUTE)) {
             n.add("先按通勤可协商的岗位推荐。");
@@ -176,7 +179,10 @@ public final class ReasonText {
             n.add("先按有住宿条件的岗位推荐。");
         }
         if (p.hasFlag(Flags.ARRIVAL)) {
-            n.add("先按一周内可到岗推荐；重新答题可以修改到岗时间。");
+            n.add("先按一周内可到岗推荐。");
+        }
+        if (p.health() == MatchProfile.Health.LIMITED || p.health() == MatchProfile.Health.TALK) {
+            n.add("招聘老师对接时会先和你确认身体情况适不适合岗位。");
         }
         if (allAccept(p)) {
             n.add("这些工作条件你都能接受，已优先按工资、路程、工种给你找。");
@@ -198,14 +204,16 @@ public final class ReasonText {
     }
 
     private static boolean allAccept(MatchProfile p) {
-        if (p.legacy() != null || p.shiftAccept() == null) {
+        if (p.legacy() != null) {
             return false;
         }
+        boolean any = false;
         for (Condition c : Condition.values()) {
             if (p.accept(c) != Accept.ACCEPT) {
                 return false;
             }
+            any |= p.asked(c);
         }
-        return true;
+        return any;
     }
 }

@@ -17,6 +17,7 @@ import com.shitu.matching.domain.EngineConfig;
 import com.shitu.matching.domain.JobCandidate;
 import com.shitu.matching.domain.MatchProfile;
 import com.shitu.matching.domain.MatchScorer;
+import com.shitu.matching.domain.NoMatchDiagnosis;
 import com.shitu.matching.domain.ProfileBuilder;
 import com.shitu.matching.domain.ReasonText;
 import com.shitu.common.Constants;
@@ -104,9 +105,11 @@ public class MatchService {
      * @param matched      有没有达到展示线的岗位；false 时 results 为空（不展示虚假推荐）
      * @param dismissed    这次结果里被本人点了「不合适」的岗位数（D-72；这些岗位不在 results 里）
      * @param defaultNotes 本次匹配用到的默认策略说明（整次匹配级别，结果为空时也可能有；结果页统一展示一次即可）
+     * @param relaxField   没匹配到时：先放宽哪道题最有用（画像字段名，如 commute / salary_floor）；说不出来或匹配到了为 null（D-79）
      */
     public record MatchOutcome(String sessionId, MatchScope scope, boolean matched, List<ResultCard> results,
-                               int engineVersion, int quizVersion, List<String> defaultNotes, int dismissed) {
+                               int engineVersion, int quizVersion, List<String> defaultNotes, int dismissed,
+                               String relaxField) {
     }
 
     /**
@@ -125,9 +128,10 @@ public class MatchService {
     /**
      * @param privateScope 按渠道码所属公司的岗位预览（否则全平台）
      * @param defaultNotes 本次匹配用到的默认策略说明
+     * @param relaxField   没匹配到时：先放宽哪道题最有用；说不出来或匹配到了为 null
      */
     public record PreviewOutcome(boolean matched, boolean privateScope, List<PreviewCard> results, int quizVersion,
-                                 List<String> defaultNotes) {
+                                 List<String> defaultNotes, String relaxField) {
     }
 
     private final QuizService quiz;
@@ -184,8 +188,11 @@ public class MatchService {
             // D-72：本人近期说过「不合适」的岗位不再推
             Set<String> skip = recentlyDismissed(userId);
             List<JobCandidate> pool = skip.isEmpty() ? c.list() : c.list().stream().filter(j -> !skip.contains(j.jobId())).toList();
-            MatchScorer.Outcome outcome = MatchScorer.match(profile, pool, engine.config(), scope == MatchScope.ALL_PLATFORM,
-                    feedbackOf(userId));
+            MatchScorer.Feedback fb = feedbackOf(userId);
+            MatchScorer.Outcome outcome = MatchScorer.match(profile, pool, engine.config(), scope == MatchScope.ALL_PLATFORM, fb);
+            // D-79：没匹配到时记下原因（供平台看是缺岗位还是规则太严），并告诉求职者先放宽哪一条最有用
+            NoMatchDiagnosis diagnosis = outcome.anyDisplayed() ? null
+                    : NoMatchDiagnosis.of(profile, pool, engine.config(), scope == MatchScope.ALL_PLATFORM, fb, outcome);
 
             LocalDateTime now = LocalDateTime.now(clock);
             MatchSession s = new MatchSession();
@@ -200,6 +207,7 @@ public class MatchService {
             s.setProfileVersion(profile.legacy() == null ? MatchProfile.VERSION : null);
             s.setDefaultFlags(write(profile.defaultFlags()));
             s.setConsistencyChecks(write(com.shitu.matching.domain.Consistency.checks(profile)));
+            s.setDiagnosis(diagnosis == null ? null : write(diagnosis));
             s.setStatus(outcome.anyDisplayed() ? "MATCHED" : "NO_MATCH");
             s.setStartedAt(now);
             s.setFinishedAt(now);
@@ -222,7 +230,8 @@ public class MatchService {
                 results.insert(mr);
             }
             return new MatchOutcome(s.getSessionId(), scope, outcome.anyDisplayed(),
-                    cards(outcome.displayed(), c), engine.versionId(), q.versionId(), outcome.defaultNotes(), 0);
+                    cards(outcome.displayed(), c), engine.versionId(), q.versionId(), outcome.defaultNotes(), 0,
+                    diagnosis == null ? null : diagnosis.relaxField());
         });
     }
 
@@ -256,7 +265,10 @@ public class MatchService {
                         Boolean.TRUE.equals(j.getMealProvided()), Boolean.TRUE.equals(j.getDormProvided()), s.reason(),
                         s.risks(), s.defaultNotes(), companyHint(city)));
             }
-            return new PreviewOutcome(outcome.anyDisplayed(), companyId != null, out, q.versionId(), outcome.defaultNotes());
+            String relaxField = outcome.anyDisplayed() ? null : NoMatchDiagnosis.of(profile, c.list(), engine.config(),
+                    companyId == null, MatchScorer.Feedback.NONE, outcome).relaxField();
+            return new PreviewOutcome(outcome.anyDisplayed(), companyId != null, out, q.versionId(), outcome.defaultNotes(),
+                    relaxField);
         });
     }
 
@@ -292,7 +304,7 @@ public class MatchService {
                     .toList();
             return Optional.of(new MatchOutcome(s.getSessionId(), MatchScope.valueOf(s.getScope()),
                     "MATCHED".equals(s.getStatus()), cards, s.getEngineVersionId(), s.getQuizVersionId(),
-                    outcomeNotes(s, cards), gone.size()));
+                    outcomeNotes(s, cards), gone.size(), relaxFieldOf(s)));
         });
     }
 
@@ -460,6 +472,17 @@ public class MatchService {
                 }
             }
             return json.writeValueAsString(p);
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    private String relaxFieldOf(MatchSession s) {
+        if (s.getDiagnosis() == null || s.getDiagnosis().isBlank()) {
+            return null;
+        }
+        try {
+            return json.readValue(s.getDiagnosis(), NoMatchDiagnosis.class).relaxField();
         } catch (JsonProcessingException e) {
             return null;
         }

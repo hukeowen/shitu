@@ -6,6 +6,7 @@ import { errorMessage, seekerApi, useDict, type BrokerProgress, type MatchDismis
 import { IconChevronRight, IconCircleExclamationPoint, IconInbox, IconLock, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import { formatRelative, formatServerTime, untilText } from '@/utils/time'
 import AppBar from '@/components/AppBar.vue'
+import MatchExits from '@/components/MatchExits.vue'
 import JobCard from '@/components/JobCard.vue'
 import { useJourney } from '@/composables/useJourney'
 import { useMatchSession } from '@/composables/useMatchSession'
@@ -53,6 +54,9 @@ const scopeText = computed(() => {
 })
 // 后端只返回排序前 3 且达到展示线的岗位；这里再截一次，保证最多 3 张卡
 const results = computed(() => (outcome.value?.results ?? []).slice(0, 3))
+/** 没匹配到时后端建议先放宽的那一条，换成给人看的说法（D-79）；只说该放宽哪条，不说内部原因 */
+const RELAX_NAME: Record<string, string> = { commute: '上班路程', work_conditions: '工作条件', job_reject: '不想做的工作', salary_floor: '工资要求' }
+const relaxName = computed(() => (outcome.value && !outcome.value.matched && outcome.value.relaxField ? RELAX_NAME[outcome.value.relaxField] ?? '' : ''))
 /** 本次匹配用到的默认做法（如「先按一周内可到岗推荐；重新答题可以修改到岗时间。」），列表上方统一说一次 */
 const notes = computed(() => outcome.value?.defaultNotes ?? [])
 /** 已有进行中的报名 / 已在岗：结果只读（与岗位详情页禁用「报名面试」保持一致） */
@@ -78,8 +82,8 @@ const brokerSteps = computed<Step[]>(() => {
   const c = brokerCase.value
   if (!c) {
     return [
-      { text: '你的找活要求已交给专属顾问', meta: '刚刚', state: 'done' },
-      { text: '专属顾问打电话问你想要什么活', meta: '2 小时内', state: 'now' },
+      { text: '你的求职要求已交给专属顾问', meta: '刚刚', state: 'done' },
+      { text: '专属顾问打电话问你想找什么工作', meta: '2 小时内', state: 'now' },
       { text: '专属顾问帮你挑岗位', meta: '24 小时内', state: '' },
       { text: '还不满意 → 可以改找全平台的岗位', meta: '保底', state: '' },
     ]
@@ -88,10 +92,10 @@ const brokerSteps = computed<Step[]>(() => {
   const recommended = c.recommendCount > 0
   const left = (due: string, done: string) => (untilText(due) ? `还剩 ${untilText(due)}` : done)
   return [
-    { text: '你的找活要求已交给专属顾问', meta: formatRelative(c.createdAt), state: 'done' },
+    { text: '你的求职要求已交给专属顾问', meta: formatRelative(c.createdAt), state: 'done' },
     c.contactedAt
       ? { text: '专属顾问已联系你', meta: formatServerTime(c.contactedAt), state: 'done' }
-      : { text: '专属顾问打电话问你想要什么活', meta: open ? left(c.contactDueAt, '已超过 2 小时，平台已催办') : '—', state: open ? 'now' : '' },
+      : { text: '专属顾问打电话问你想找什么工作', meta: open ? left(c.contactDueAt, '已超过 2 小时，平台已催办') : '—', state: open ? 'now' : '' },
     recommended
       ? { text: `已为你推荐 ${c.recommendCount} 个岗位`, meta: formatServerTime(c.firstRecommendedAt), state: 'done' }
       : { text: '专属顾问帮你挑岗位', meta: open ? left(c.resolveDueAt, '即将给出结果') : '—', state: open && c.contactedAt ? 'now' : '' },
@@ -128,7 +132,7 @@ type Fix = { field: string; text: string; btn: string }
 const REASONS: { code: MatchDismissReason | 'CONDITIONS'; name: string; fix?: Fix }[] = [
   { code: 'SALARY_LOW', name: '工资低了', fix: { field: 'salary_floor', text: '觉得工资低？把最低工资要求改高一点，再找一次。', btn: '改工资要求' } },
   { code: 'TOO_FAR', name: '离得太远', fix: { field: 'commute', text: '觉得太远？把上班路程改短一点，再找一次。', btn: '改通勤要求' } },
-  { code: 'JOB_TYPE', name: '不想干这个活', fix: { field: 'job_reject', text: '不想干这类活？在「不想做的工作」里勾上它，再找一次。', btn: '改不想做的工作' } },
+  { code: 'JOB_TYPE', name: '不想做这类工作', fix: { field: 'job_reject', text: '不想做这类工作？在「不想做的工作」里勾上它，再找一次。', btn: '改不想做的工作' } },
   // 点了再问是哪一条（整改意见：条件不合适 → 班次 / 体力 / 住宿 / 到岗时间）
   { code: 'CONDITIONS', name: '工作条件不合适' },
   { code: 'OTHER', name: '其他原因' },
@@ -185,11 +189,7 @@ function rematch(field?: string) {
 
 <template>
   <div class="result">
-    <AppBar title="找到的岗位" fallback="/" :on-back="() => router.replace('/')">
-      <template #right>
-        <button v-if="!viewOnly && outcome" type="button" class="bar-act" @click="rematch()">重新找</button>
-      </template>
-    </AppBar>
+    <AppBar title="匹配结果" fallback="/" :on-back="() => router.replace('/')" />
 
     <div v-if="loading" class="page-state"><van-loading size="28" vertical>加载中…</van-loading></div>
     <div v-else-if="loadError" class="state-block">
@@ -209,7 +209,7 @@ function rematch(field?: string) {
     <div v-else-if="outcome.matched && results.length" class="pad stack">
       <header class="hd">
         <div class="flex1">
-          <h1>{{ viewOnly ? `上次找到 ${results.length} 个岗位` : `给你找到 ${results.length} 个岗位` }}</h1>
+          <h1 data-testid="result-title">{{ viewOnly ? `上次匹配到 ${results.length} 个岗位` : results.length < 3 ? `当前匹配到 ${results.length} 个，可放宽条件再看` : `给你匹配到 ${results.length} 个岗位` }}</h1>
           <p>找的是{{ scopeText }} · {{ viewOnly ? '现在只能看' : '从中选 1 个报名' }}</p>
         </div>
         <span class="status-tag status-tag--info">{{ label('DomainTag', isPrivateScope ? 'PRIVATE' : 'PUBLIC') }}</span>
@@ -225,9 +225,8 @@ function rematch(field?: string) {
 
       <section v-if="portrait.length" class="acard">
         <div class="acard-hd">
-          <h4>你的找活要求</h4>
-          <button v-if="!viewOnly" type="button" class="link" data-testid="edit-answers" @click="rematch()">修改答案<IconChevronRight :size="16" /></button>
-          <span v-else class="t-xs">只用来帮你找活</span>
+          <h4>你的求职要求</h4>
+          <span class="t-xs">只用来帮你找工作</span>
         </div>
         <ul class="chips portrait">
           <li v-for="p in portrait" :key="p" class="chip">{{ p }}</li>
@@ -255,9 +254,9 @@ function rematch(field?: string) {
       </div>
 
       <div class="note">
-        <b>这几个是和你条件最对得上的。</b><template v-if="!viewOnly">都不满意可以重新找，次数不限。</template>
+        <b>这{{ results.length > 1 ? '几个' : '个' }}是和你条件最对得上的。</b><template v-if="!viewOnly">都不满意的话，可以这样：</template>
       </div>
-      <van-button v-if="!viewOnly" block @click="rematch()">都不满意，重新找</van-button>
+      <MatchExits v-if="!viewOnly" :primary="false" :hide-human="isPrivateScope" />
       <van-button v-else-if="appliedLock" block @click="router.push('/reports')">查看我的报名</van-button>
       <van-button v-else-if="employed" block @click="router.push('/work')">查看我的工作</van-button>
       <div class="page-bottom-gap"></div>
@@ -270,13 +269,10 @@ function rematch(field?: string) {
           <IconInbox :size="48" :stroke-width="1.5" />
           <div class="state-block-t">这 {{ dismissed }} 个你都说不合适</div>
           <div class="state-block-d">已经记下，不再给你推这几个岗位。</div>
-          <div class="state-block-d">{{ viewOnly ? `${lockText}。` : '改一下要求再找一次，已经答过的不用重填。' }}</div>
+          <div class="state-block-d">{{ viewOnly ? `${lockText}。` : '放宽一条再匹配，或者让招聘老师帮你人工找。' }}</div>
         </div>
       </section>
-      <div v-if="!viewOnly" class="relax">
-        <van-button v-if="fix" type="primary" size="large" block data-testid="fix-go" @click="rematch(fix.field)">{{ fix.btn }}，再找一次</van-button>
-        <van-button :type="fix ? 'default' : 'primary'" size="large" block @click="rematch()">重新答题</van-button>
-      </div>
+      <MatchExits v-if="!viewOnly" :hide-human="isPrivateScope" />
       <div class="page-bottom-gap"></div>
     </div>
 
@@ -286,21 +282,18 @@ function rematch(field?: string) {
         <section class="acard">
           <div class="state-block none">
             <IconCircleExclamationPoint :size="48" :stroke-width="1.5" />
-            <div class="state-block-t">{{ isPrivateScope ? '暂时没有条件对得上的岗位' : '暂时没有特别合适的岗位' }}</div>
+            <div class="state-block-t" data-testid="nomatch-title">{{ isPrivateScope ? '专属顾问正在帮你人工找' : relaxName ? '条件有点紧，放宽一条就能看到岗位' : '招聘老师可以帮你人工找' }}</div>
             <template v-if="isPrivateScope">
-              <div class="state-block-d">{{ company || '本公司' }}现在没有跟你条件对得上的岗位。</div>
-              <div class="state-block-d">不太对得上的岗位，我们就不推给你了。</div>
+              <div class="state-block-d">{{ company || '本公司' }}的岗位跟你的要求还差一点，硬凑的岗位我们不推给你。</div>
+              <div class="state-block-d">{{ relaxName ? `你也可以把「${relaxName}」放宽一点，马上就能看到岗位。` : '顾问会打电话问清楚你的情况，再帮你挑。' }}</div>
+            </template>
+            <template v-else-if="viewOnly">
+              <div class="state-block-d">{{ lockText }}。</div>
             </template>
             <template v-else>
-              <div class="state-block-d">{{ viewOnly ? `${lockText}。` : '可以把条件放宽一点再找一次，已经答过的不用重填。' }}</div>
+              <div class="state-block-d">{{ relaxName ? `把「${relaxName}」放宽一点，马上就能看到对得上的岗位。` : '按你现在的要求，在招的岗位里还差一点。硬凑的岗位我们不推给你。' }}</div>
+              <div class="state-block-d">不想改要求，也可以让招聘老师 1 对 1 帮你找。</div>
             </template>
-          </div>
-        </section>
-
-        <section v-if="notes.length" class="dnotes" data-testid="default-notes">
-          <IconCircleExclamationPoint :size="18" />
-          <div class="flex1">
-            <p v-for="n in notes" :key="n">{{ n }}</p>
           </div>
         </section>
 
@@ -331,12 +324,8 @@ function rematch(field?: string) {
         <van-button v-else-if="appliedLock" block @click="router.push('/reports')">查看我的报名</van-button>
         <van-button v-else-if="employed" block @click="router.push('/work')">查看我的工作</van-button>
 
-        <!-- 原文用例十七的出路；产品没有岗位列表页，所以没有「看全部岗位」这一项 -->
-        <div v-if="!viewOnly" class="relax">
-          <van-button :type="isPrivateScope ? 'default' : 'primary'" size="large" block data-testid="relax-salary" @click="rematch('salary_floor')">放宽工资要求</van-button>
-          <van-button size="large" block data-testid="relax-commute" @click="rematch('commute')">放宽通勤</van-button>
-          <van-button size="large" block data-testid="redo-quiz" @click="rematch()">重新答题</van-button>
-        </div>
+        <!-- D-79：放宽条件再匹配 / 招聘老师 1 对 1 帮我找 / 职业规划师建议，不设「重新答题」 -->
+        <MatchExits v-if="!viewOnly" :primary="!isPrivateScope" :relax-field="outcome.relaxField" :hide-human="isPrivateScope" />
         <div v-if="isPrivateScope" class="bottom-bar-gap"></div>
         <div v-else class="page-bottom-gap"></div>
       </div>

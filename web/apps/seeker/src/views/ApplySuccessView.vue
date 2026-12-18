@@ -62,7 +62,7 @@ const dlCopy = deadlineCopy('PENDING_INTERVIEW')
           <span class="status-tag" :class="STATUS_TONE[status]"><i class="dot"></i>{{ label('UserStatus', status) }}</span>
           <span class="status-tag status-tag--pending">{{ label('DomainTag', profile?.domainTag ?? 'TEMP_PRIVATE') }}</span>
         </div>
-        <p class="lock-d">现在只等{{ r.companyName || '这家公司' }}给你安排面试，<b class="strong">面试结果出来前不能再找活，也不能报名别的岗位</b>。</p>
+        <p class="lock-d">现在只等{{ r.companyName || '这家公司' }}给你安排面试，<b class="strong">面试结果出来前不能再找工作，也不能报名别的岗位</b>。</p>
       </section>
 
       <section class="acard">

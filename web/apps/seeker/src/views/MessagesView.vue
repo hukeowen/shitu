@@ -8,7 +8,10 @@ import AppBar from '@/components/AppBar.vue'
 import { useInboxStore } from '@/stores/inbox'
 import { formatRelative } from '@/utils/time'
 
-/** S-40 消息中心（C-507）：站内信列表、未读圆点、点击已读并跳转站内链接、全部已读 */
+/**
+ * S-40 消息（C-507；D-79 起是底部导航的第二个板块）：报名、面试、入职、合同、发薪、预支、超时提醒等动态都在这里。
+ * 未读圆点、点击已读并跳到对应页面、全部已读。它不是「我的报名」：报名进度从首页的「我的报名」进。
+ */
 const router = useRouter()
 const inbox = useInboxStore()
 
@@ -68,6 +71,17 @@ async function onRefresh() {
   refreshing.value = false
 }
 
+/** 每条消息前面的小标签：一眼看出是哪一类事（按消息模板归类，认不出的归到「提醒」） */
+function kindOf(code: string): string {
+  if (/TIMEOUT|EXPIRE|OVERDUE/.test(code)) return '提醒'
+  if (/^INTERVIEW|^ARRIVAL/.test(code)) return '面试'
+  if (/^CONTRACT|^ONBOARD|^EMPLOY|^RESIGN/.test(code)) return '入职'
+  if (/^PAYSLIP|^SALARY|^ADVANCE|^PAYOUT/.test(code)) return '发薪'
+  if (/^USER_RELEASE|^BROKER|^SEEKER_NOTICE|^APPLICATION|^APPLY/.test(code)) return '报名'
+  if (/REPLIED|ANSWERED|APPEAL_RESULT/.test(code)) return '回复'
+  return '提醒'
+}
+
 /** 只跳转站内路径（且能匹配到真实页面） */
 function inAppPath(link?: string): string | null {
   if (!link || !link.startsWith('/') || link.startsWith('//')) return null
@@ -111,7 +125,7 @@ void loadMore()
 
 <template>
   <div class="msgs">
-    <AppBar title="消息中心" fallback="/">
+    <AppBar title="消息" :back="false">
       <template #right>
         <button type="button" class="bar-act all" :disabled="marking || readAllOff" @click="readAll"><van-loading v-if="marking" size="16" />全部已读</button>
       </template>
@@ -147,7 +161,7 @@ void loadMore()
             <i class="msg-dot" aria-hidden="true"></i>
             <div class="flex1">
               <div class="msg-hd">
-                <h3><button type="button" class="msg-open" @click="open(m)"><span v-if="!m.read" class="sr-only">未读：</span>{{ m.title }}</button></h3>
+                <h3><span class="msg-kind">{{ kindOf(m.templateCode) }}</span><button type="button" class="msg-open" @click="open(m)"><span v-if="!m.read" class="sr-only">未读：</span>{{ m.title }}</button></h3>
                 <time>{{ formatRelative(m.createdAt) }}</time>
               </div>
               <p class="msg-c" :class="{ open: expanded[m.id] }">{{ m.content }}</p>
@@ -161,7 +175,7 @@ void loadMore()
         </div>
         <section class="tipbar">
           <IconInfo :size="20" />
-          <div class="flex1"><div class="tipbar-d first">面试、到厂、入职、工资有新消息，都会在这里告诉你。</div></div>
+          <div class="flex1"><div class="tipbar-d first">报名、面试、入职、发薪和快到期的提醒，都会在这里告诉你。</div></div>
         </section>
         <div class="page-bottom-gap"></div>
       </div>
@@ -170,8 +184,8 @@ void loadMore()
 </template>
 
 <style scoped>
-.msgs { min-height: 100vh; }
-.body { min-height: calc(100vh - 44px); }
+.msgs { min-height: var(--page-h-tabbar); }
+.body { min-height: 60vh; }
 .all { display: inline-flex; align-items: center; gap: var(--space-1); --van-loading-spinner-color: var(--primary); }
 .all:disabled { color: var(--text-placeholder); }
 .list { padding: 0 var(--space-card); }
@@ -188,6 +202,7 @@ void loadMore()
 .msg.unread .msg-dot { background: var(--primary); }
 .msg-hd { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
 .msg-hd h3 { min-width: 0; font-size: var(--font-size-section); font-weight: var(--font-weight-regular); line-height: 24px; color: var(--text-1); overflow-wrap: anywhere; }
+.msg-kind { display: inline-block; margin-right: var(--space-2); padding: 0 var(--space-2); border-radius: var(--radius-tag, 4px); background: var(--bg-page); font-size: var(--font-size-aux); font-weight: var(--font-weight-regular); line-height: 20px; color: var(--text-2); vertical-align: 2px; }
 .msg.unread h3 { font-weight: var(--font-weight-medium); }
 .msg.hi h3 { color: var(--danger-text); }
 .msg-hd time { flex: none; font-size: var(--font-size-aux); color: var(--text-3); white-space: nowrap; }

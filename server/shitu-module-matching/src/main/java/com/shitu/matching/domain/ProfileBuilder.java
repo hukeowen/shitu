@@ -52,6 +52,8 @@ public final class ProfileBuilder {
     public static final int AGE_MAX = 65;
     /** 动态选项来源：在招岗位的工种标签。 */
     public static final String DYNAMIC_JOB_TAGS = "JOB_TAGS";
+    /** 年龄题的填法：选出生年月（页面换算成年龄提交；库里只留年龄，不留生日）。 */
+    public static final String INPUT_BIRTH_YM = "BIRTH_YM";
     /** 第 1 题「都没做过」、「没有（绝对不想做的）」的选项编码。 */
     public static final String CODE_NONE_DONE = "NONE_DONE";
     public static final String CODE_NONE = "NONE";
@@ -71,11 +73,17 @@ public final class ProfileBuilder {
     public static final String F_WORK_CONDITIONS = "work_conditions";
     public static final String F_LIVING_PLAN = "living_plan";
     public static final String F_AVAILABLE_TIME = "available_time";
+    /** 题库 v4（D-79）：身体情况能不能正常上班（单选）。只给对接的招聘老师参考，不参与过滤和打分。 */
+    public static final String F_HEALTH = "health";
     public static final Set<String> V3_FIELDS = Set.of(F_JOB_HISTORY, F_JOB_REJECT, F_LAST_SALARY, F_SALARY_FLOOR,
-            F_CURRENT_AREA, F_COMMUTE, F_COMMUTE_COND, F_RELOCATE, F_AGE, F_WORK_CONDITIONS, F_LIVING_PLAN, F_AVAILABLE_TIME);
-    /** 题库 v3 必须包含的字段（追问 commute_cond / relocate / job_reject 可以不设）。 */
+            F_CURRENT_AREA, F_COMMUTE, F_COMMUTE_COND, F_RELOCATE, F_AGE, F_WORK_CONDITIONS, F_LIVING_PLAN, F_AVAILABLE_TIME,
+            F_HEALTH);
+    /**
+     * 题库 v3 / v4 必须包含的字段（追问 commute_cond / relocate / job_reject 可以不设；
+     * 「上班后住哪儿」living_plan 和「身体情况」health 也可以不设：v4 取消了前者、加了后者，D-79）。
+     */
     public static final Set<String> V3_REQUIRED = Set.of(F_JOB_HISTORY, F_SALARY_FLOOR, F_CURRENT_AREA, F_COMMUTE, F_AGE,
-            F_WORK_CONDITIONS, F_LIVING_PLAN, F_AVAILABLE_TIME);
+            F_WORK_CONDITIONS, F_AVAILABLE_TIME);
 
     /** 选项定义（与 quiz_question.options JSON 一致）。value 可为字符串或数字；工资题用 min / max；矩阵题每个选项是一行。 */
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -113,35 +121,36 @@ public final class ProfileBuilder {
      * @param exclusive       多选题的互斥选项编码：选了它就不能再选别的
      * @param showIf          追问出现条件；null = 总是出现
      * @param dynamic         JOB_TAGS = 选项由服务端按在招岗位的工种动态生成，库里只存排在最后的固定选项
+     * @param input           数字题的填法：BIRTH_YM = 让用户选出生年月，由页面换算成年龄再提交（D-79）；null = 直接填数字
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record QuestionConfig(Integer min, Integer max, String unit, String followUp,
                                  List<FollowUpOption> followUpOptions, Integer maxPick, List<String> exclusive,
-                                 ShowIf showIf, String dynamic) {
+                                 ShowIf showIf, String dynamic, String input) {
         /** 数字题。 */
         public static QuestionConfig number(int min, int max, String unit) {
-            return new QuestionConfig(min, max, unit, null, null, null, null, null, null);
+            return new QuestionConfig(min, max, unit, null, null, null, null, null, null, null);
         }
 
         /** 矩阵题（自由填写的追问）。 */
         public static QuestionConfig matrix(String followUp) {
-            return new QuestionConfig(null, null, null, followUp, null, null, null, null, null);
+            return new QuestionConfig(null, null, null, followUp, null, null, null, null, null, null);
         }
 
         /** 矩阵题（固定追问选项）。 */
         public static QuestionConfig matrix(String followUp, List<FollowUpOption> options) {
-            return new QuestionConfig(null, null, null, followUp, options, null, null, null, null);
+            return new QuestionConfig(null, null, null, followUp, options, null, null, null, null, null);
         }
 
         /** 多选题。 */
         public static QuestionConfig multi(Integer maxPick, List<String> exclusive, String dynamic, ShowIf showIf) {
-            return new QuestionConfig(null, null, null, null, null, maxPick, exclusive, showIf, dynamic);
+            return new QuestionConfig(null, null, null, null, null, maxPick, exclusive, showIf, dynamic, null);
         }
 
         /** 只有出现条件。 */
         public static QuestionConfig showIf(String field, List<String> codes) {
-            return new QuestionConfig(null, null, null, null, null, null, null, new ShowIf(field, codes, null), null);
+            return new QuestionConfig(null, null, null, null, null, null, null, new ShowIf(field, codes, null), null, null);
         }
     }
 
@@ -333,7 +342,11 @@ public final class ProfileBuilder {
                 ? value(chosen, F_RELOCATE).map(MatchProfile.RelocateAccept::valueOf).orElse(MatchProfile.RelocateAccept.UNSURE)
                 : MatchProfile.RelocateAccept.NONE;
         b.age = age != null ? age : answeredAge;
-        b.livingPlan = value(chosen, F_LIVING_PLAN).map(MatchProfile.LivingPlan::valueOf).orElse(MatchProfile.LivingPlan.UNSURE);
+        // 题库 v4 不再问「上班后住哪儿」：居住安排留空（打分按「看岗位」算，不触发宿舍硬过滤，也不写默认说明）
+        boolean asksLiving = questions.stream().anyMatch(q -> F_LIVING_PLAN.equals(q.profileField()));
+        b.livingPlan = asksLiving
+                ? value(chosen, F_LIVING_PLAN).map(MatchProfile.LivingPlan::valueOf).orElse(MatchProfile.LivingPlan.UNSURE) : null;
+        b.health = value(chosen, F_HEALTH).map(MatchProfile.Health::valueOf).orElse(null);
         b.availableTime = value(chosen, F_AVAILABLE_TIME).map(MatchProfile.AvailableTime::valueOf)
                 .orElse(MatchProfile.AvailableTime.UNSURE);
 
@@ -436,11 +449,18 @@ public final class ProfileBuilder {
         }
     }
 
-    /** 选中的编码里属于工种的那些（「都没做过」「没有」不是工种）。 */
+    /** 选中的编码里属于工种的那些（「都没做过」「没有」不是工种）；工种大类（题库 v4）展开成它包含的工种。 */
     private static List<JobType> jobTypes(List<String> codes) {
         List<JobType> out = new ArrayList<>();
         for (String c : codes) {
-            if (isJobType(c)) {
+            JobGroup g = JobGroup.ofCode(c);
+            if (g != null) {
+                for (JobType t : JobType.values()) {
+                    if (g.members().contains(t) && !out.contains(t)) {
+                        out.add(t);
+                    }
+                }
+            } else if (isJobType(c) && !out.contains(JobType.valueOf(c))) {
                 out.add(JobType.valueOf(c));
             }
         }
@@ -622,7 +642,7 @@ public final class ProfileBuilder {
         if (F_CURRENT_AREA.equals(field) && !AREA.equals(t)) {
             return "现居区域题必须是区域选择题";
         }
-        if (Set.of(F_LAST_SALARY, F_SALARY_FLOOR, F_COMMUTE, F_COMMUTE_COND, F_RELOCATE, F_LIVING_PLAN, F_AVAILABLE_TIME)
+        if (Set.of(F_LAST_SALARY, F_SALARY_FLOOR, F_COMMUTE, F_COMMUTE_COND, F_RELOCATE, F_LIVING_PLAN, F_AVAILABLE_TIME, F_HEALTH)
                 .contains(field) && !CHOICE.equals(t) && !JUDGE.equals(t)) {
             return "这道题必须是单选题";
         }
@@ -639,6 +659,9 @@ public final class ProfileBuilder {
                 }
                 if (config.unit() != null && config.unit().length() > 8) {
                     return "单位不超过 8 个字";
+                }
+                if (config.input() != null && !(INPUT_BIRTH_YM.equals(config.input()) && F_AGE.equals(field))) {
+                    return "填法只支持年龄题的 BIRTH_YM（选出生年月）";
                 }
             }
             case MATRIX -> {
@@ -734,12 +757,12 @@ public final class ProfileBuilder {
                     }
                 }
                 case F_JOB_HISTORY -> {
-                    if (!CODE_NONE_DONE.equals(o.code())) {
+                    if (!CODE_NONE_DONE.equals(o.code()) && JobGroup.ofCode(o.code()) == null) {
                         JobType.valueOf(require(o.code()));
                     }
                 }
                 case F_JOB_REJECT -> {
-                    if (!CODE_NONE.equals(o.code())) {
+                    if (!CODE_NONE.equals(o.code()) && JobGroup.ofCode(o.code()) == null) {
                         JobType.valueOf(require(o.code()));
                     }
                 }
@@ -764,6 +787,7 @@ public final class ProfileBuilder {
                 case F_WORK_CONDITIONS -> MatchProfile.Condition.valueOf(require(v));
                 case F_LIVING_PLAN -> MatchProfile.LivingPlan.valueOf(require(v));
                 case F_AVAILABLE_TIME -> MatchProfile.AvailableTime.valueOf(require(v));
+                case F_HEALTH -> MatchProfile.Health.valueOf(require(v));
                 default -> {
                     return null;
                 }

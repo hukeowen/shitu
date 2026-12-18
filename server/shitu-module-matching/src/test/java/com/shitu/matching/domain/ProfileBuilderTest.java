@@ -399,7 +399,7 @@ class ProfileBuilderTest {
             List<String> unsure = ProfileDigest.tags(build(answers(Answer.multi(1, "NONE_DONE"), drop(2), Answer.choice(3, "UNKNOWN"),
                     Answer.choice(4, "UNKNOWN"))));
             assertThat(unsure).contains("没做过这类工作（新手）", "上一份到手：没做过 / 不确定", "最低工资要求：不确定", "通勤：60 分钟内",
-                    "接受：白班、夜班 / 两班倒、站班、坐班、加班、体力活", "居住：住厂里宿舍", "到岗：随时可以");
+                    "接受：白班、夜班 / 两班倒、站班、坐班、加班、体力活", "居住：住厂里宿舍", "到岗：三天内 / 随时");
         }
     }
 }

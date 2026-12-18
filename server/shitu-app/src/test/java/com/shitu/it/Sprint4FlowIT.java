@@ -154,7 +154,7 @@ class Sprint4FlowIT extends FlowItSupport {
         assertThat(data(call(post("/api/v1/tenant/broker/cases/" + caseId + "/contact"), broker, null)).get("status").asText()).isEqualTo("CONTACTED");
         var report = data(call(post("/api/v1/tenant/broker/cases/" + caseId + "/report"), broker, null));
         // D-65 企业侧画像摘要：有工种排除、档位，没有底线金额和年龄
-        assertThat(report.get("summary").asText()).contains("绝对不做：电子厂组装 / 包装").contains("上一份到手：5000—6000")
+        assertThat(report.get("summary").asText()).contains("做过：带技术的工种").contains("绝对不做：流水线普工").contains("上一份到手：5000—7000").contains("身体情况：能正常上班")
                 .contains("最低工资要求：已填（金额不展示）").contains("入池原因：匹配度不足自动转入")
                 .doesNotContain("5001").doesNotContain("岁").doesNotContain("80%");
         assertThat(report.get("recommendations").toString()).contains(job);
@@ -259,10 +259,10 @@ class Sprint4FlowIT extends FlowItSupport {
     record JsonNodeHolder(com.fasterxml.jackson.databind.JsonNode n) {
     }
 
-    /** 绝对不做电子厂：本公司的岗位都是电子厂工种，全部被硬过滤 → 匹配不足。 */
+    /** 绝对不做流水线普工：本公司的岗位都是电子厂工种，全部被硬过滤 → 匹配不足。 */
     private Map<String, Object> badAnswers() {
-        java.util.List<Map<String, Object>> a = v3Answers(city, 1, Map.of("seq", 1, "codes", java.util.List.of("GENERAL")));
-        a.replaceAll(x -> ((Integer) x.get("seq")) == 2 ? Map.of("seq", 2, "codes", java.util.List.of("ELECTRONICS")) : x);
+        java.util.List<Map<String, Object>> a = v3Answers(city, 1, Map.of("seq", 1, "codes", java.util.List.of("GRP_SKILLED")));
+        a.replaceAll(x -> ((Integer) x.get("seq")) == 2 ? Map.of("seq", 2, "codes", java.util.List.of("GRP_LINE")) : x);
         return Map.of("answers", a);
     }
 

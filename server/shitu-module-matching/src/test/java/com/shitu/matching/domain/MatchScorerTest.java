@@ -1011,8 +1011,8 @@ class MatchScorerTest {
             assertThat(s.risks()).contains("实际到手工资以岗位详情和驻场确认为准。", "宿舍是否提供、是否收费以岗位详情和驻场确认为准。",
                     "如实际到岗时间晚于一周，需与驻场确认岗位是否可等。", "建议报名前确认培训安排和实际工作内容。");
             assertThat(s.defaultNotes()).contains("先按新手友好岗位推荐，后续可根据报名反馈调整。",
-                    "按平台同类岗位默认工资区间推荐；重新答题可以填写最低要求。", "先按有住宿条件的岗位推荐。",
-                    "先按一周内可到岗推荐；重新答题可以修改到岗时间。");
+                    "按平台同类岗位默认工资区间推荐。", "先按有住宿条件的岗位推荐。",
+                    "先按一周内可到岗推荐。");
             assertThat(s.factors().salary()).isEqualTo(15);
             assertThat(s.factors().living()).isEqualTo(6);
             assertThat(s.factors().arrival()).isEqualTo(6);

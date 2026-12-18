@@ -17,6 +17,8 @@ export interface PickedAnswer {
   codes?: string[]
   area?: PickedArea
   number?: number
+  /** 年龄题选的出生年月 YYYY-MM：只留在本机用来回显，提交给后端的只有换算出来的年龄 */
+  birth?: string
   matrix?: Record<string, MatrixChoice>
   notes?: Record<string, string>
 }
@@ -39,8 +41,17 @@ const MATRIX_VALUES: string[] = MATRIX_COLUMNS.map((c) => c.value)
 
 /** 旧题库矩阵追问自由填写的字数上限 */
 export const NOTE_MAX = 50
-/** 镇 / 街道字数上限（与后端一致） */
-export const TOWN_MAX = 30
+/** 按出生年月算周岁（按月算：生日那个月到了就算满） */
+export function ageFromBirth(year: number, month: number, now = new Date()): number {
+  return now.getFullYear() - year - (now.getMonth() + 1 < month ? 1 : 0)
+}
+
+/** 生日选择器里能选的年份（从大到小）：覆盖 min–max 周岁 */
+export function birthYears(min: number, max: number, now = new Date()): number[] {
+  const out: number[] = []
+  for (let y = now.getFullYear() - min; y >= now.getFullYear() - max - 1; y--) out.push(y)
+  return out
+}
 
 export function numberRange(q: QuizQuestion): { min: number; max: number; unit: string } {
   return { min: q.config?.min ?? 18, max: q.config?.max ?? 60, unit: q.config?.unit ?? '' }
@@ -122,7 +133,7 @@ function sanitize(q: QuizQuestion, a: PickedAnswer | undefined): PickedAnswer | 
   if (!a || typeof a !== 'object') return null
   switch (q.questionType) {
     case 'NUMBER':
-      return isAnswered(q, a) ? { number: a.number } : null
+      return isAnswered(q, a) ? (a.birth ? { number: a.number, birth: a.birth } : { number: a.number }) : null
     case 'MATRIX': {
       const matrix: Record<string, MatrixChoice> = {}
       const notes: Record<string, string> = {}
@@ -217,6 +228,7 @@ export function missingHint(q: QuizQuestion, a: PickedAnswer | undefined): strin
   switch (q.questionType) {
     case 'NUMBER': {
       const { min, max, unit } = numberRange(q)
+      if (q.config?.input === 'BIRTH_YM') return '还没选你的生日，点一下选出生的年和月'
       return q.profileField === 'age' ? `请填你的年龄（${min}–${max} 岁）` : `请填 ${min}–${max} ${unit}之间的数`
     }
     case 'MATRIX': {
@@ -230,7 +242,7 @@ export function missingHint(q: QuizQuestion, a: PickedAnswer | undefined): strin
   }
   switch (q.profileField) {
     case 'job_history':
-      return '先选一下做过哪些工作，没做过就选最后一个'
+      return '先选一下做过哪些工作，没做过就选「都没做过」'
     case 'job_reject':
       return '有没有不想做的工作？没有就选「没有」'
     case 'last_salary':
@@ -243,12 +255,14 @@ export function missingHint(q: QuizQuestion, a: PickedAnswer | undefined): strin
       return '还没选上班后打算住哪儿'
     case 'available_time':
       return '还没选最快什么时候能到岗'
+    case 'health':
+      return '还没选身体情况，不方便说可以选最后一个'
     default:
       return `还有一题没选：${q.stem}`
   }
 }
 
-/** 已回答的小题用一两句短话概括（答题页「已回答」、结果页「你的找活要求」）；没答完返回空数组 */
+/** 已回答的小题用一两句短话概括（答题页「已回答」、结果页「你的求职要求」）；没答完返回空数组 */
 export function answerTexts(q: QuizQuestion, a: PickedAnswer | undefined): string[] {
   if (!a || !isAnswered(q, a)) return []
   const optLabel = (code: string | undefined) => q.options.find((o) => o.code === code)?.label ?? ''
@@ -283,13 +297,15 @@ export function answerTexts(q: QuizQuestion, a: PickedAnswer | undefined): strin
         case 'last_salary':
           return [`上一份到手：${l}`]
         case 'salary_floor':
-          return [`至少到手：${l}`]
+          return [`工资要求：${l}`]
         case 'commute':
           return [`上班路上：${l}`]
         case 'relocate':
           return [`最远能到：${l}`]
         case 'available_time':
           return [`到岗：${l}`]
+        case 'health':
+          return [`身体：${l}`]
         default:
           return [l]
       }

@@ -4,9 +4,9 @@ import { useRouter } from 'vue-router'
 import { useDict, type MatchPreviewCard } from '@shitu/api-client'
 import { IconBuildingComplex, IconCircleExclamationPoint, IconInbox, IconLock, IconMapPin } from '@shitu/ui-icons'
 import AppBar from '@/components/AppBar.vue'
+import MatchExits from '@/components/MatchExits.vue'
 import MatchWhy from '@/components/MatchWhy.vue'
 import { useMatchSession } from '@/composables/useMatchSession'
-import { useQuizEdit } from '@/composables/useQuizEdit'
 import { useChannelStore } from '@/stores/channel'
 import { factChips, perkTags } from '@/utils/facts'
 import { fmtSalary } from '@/utils/format'
@@ -20,7 +20,6 @@ const router = useRouter()
 const { label } = useDict()
 const { auth, match } = useMatchSession()
 const channel = useChannelStore()
-const { editAnswers } = useQuizEdit()
 
 // 已登录的人不看预览，直接看正式结果
 if (auth.isLoggedIn) void router.replace('/match/result')
@@ -29,6 +28,8 @@ const preview = computed(() => match.preview)
 const results = computed(() => (preview.value?.results ?? []).slice(0, 3))
 /** 本次匹配用到的默认做法（如「先按一周内可到岗推荐」），列表上方统一说一次 */
 const notes = computed(() => preview.value?.defaultNotes ?? [])
+const RELAX_NAME: Record<string, string> = { commute: '上班路程', work_conditions: '工作条件', job_reject: '不想做的工作', salary_floor: '工资要求' }
+const relaxName = computed(() => (preview.value && !preview.value.matched && preview.value.relaxField ? RELAX_NAME[preview.value.relaxField] ?? '' : ''))
 const cardNotes = (j: MatchPreviewCard) => (j.defaultNotes ?? []).filter((n) => !notes.value.includes(n))
 /** 扫公司二维码进来的人本来就知道是哪家公司：卡片直接写这家公司，只把地址、名额留到登录后 */
 const knownFirm = computed(() => (preview.value?.privateScope ? channel.inviter ?? null : null))
@@ -42,18 +43,18 @@ function goLogin() {
 
 <template>
   <div class="preview">
-    <AppBar title="先看看有哪些活" fallback="/" :on-back="() => router.replace('/')" />
+    <AppBar title="匹配结果" fallback="/" :on-back="() => router.replace('/')" />
 
     <div v-if="!preview" class="state-block">
       <IconInbox :size="48" :stroke-width="1.5" />
       <div class="state-block-t">还没有结果</div>
-      <div class="state-block-d">先答 7 道题，看看有哪些活</div>
+      <div class="state-block-d">先回答几个问题，看看有哪些岗位</div>
       <van-button type="primary" @click="router.replace('/match')">开始答题</van-button>
     </div>
 
     <div v-else-if="preview.matched && results.length" class="pad stack">
       <header class="hd">
-        <h1>有 {{ results.length }} 个活跟你对得上</h1>
+        <h1 data-testid="result-title">{{ results.length < 3 ? `当前匹配到 ${results.length} 个，可放宽条件再看` : `给你匹配到 ${results.length} 个岗位` }}</h1>
         <p>找的是{{ scopeText }} · 登录后看完整信息再报名</p>
       </header>
 
@@ -86,32 +87,22 @@ function goLogin() {
       </article>
 
       <p class="fine">登录后会按你的账号重新确认岗位和名额，结果可能略有不同。</p>
-      <van-button block data-testid="edit-answers" @click="editAnswers(undefined, true)">不满意，改答案再找一次</van-button>
+      <p class="fine">都不满意的话，可以这样：</p>
+      <MatchExits :primary="false" replace @login="goLogin" />
       <div class="page-bottom-gap"></div>
     </div>
 
-    <!-- 没有对得上的岗位：不拿不合适的岗位凑数，给几个出路 -->
+    <!-- 没有对得上的岗位：不拿不合适的岗位凑数，也不给死胡同——说清先放宽哪条，或者交给招聘老师（D-79） -->
     <div v-else class="pad stack">
       <section class="acard">
         <div class="state-block none">
           <IconCircleExclamationPoint :size="48" :stroke-width="1.5" />
-          <div class="state-block-t">暂时没有对得上的岗位</div>
-          <div class="state-block-d">可以把条件放宽一点再找一次，已经答过的不用重填。</div>
-          <div class="state-block-d">也可以登录，让专属顾问帮你找。</div>
+          <div class="state-block-t" data-testid="nomatch-title">{{ relaxName ? '条件有点紧，放宽一条就能看到岗位' : '招聘老师可以帮你人工找' }}</div>
+          <div class="state-block-d">{{ relaxName ? `把「${relaxName}」放宽一点，马上就能看到对得上的岗位。` : '按你现在的要求，在招的岗位里还差一点。硬凑的岗位我们不推给你。' }}</div>
+          <div class="state-block-d">不想改要求，也可以让招聘老师 1 对 1 帮你找。</div>
         </div>
       </section>
-      <section v-if="notes.length" class="dnotes" data-testid="default-notes">
-        <IconCircleExclamationPoint :size="18" />
-        <div class="flex1">
-          <p v-for="n in notes" :key="n">{{ n }}</p>
-        </div>
-      </section>
-      <div class="relax">
-        <van-button type="primary" size="large" block data-testid="relax-salary" @click="editAnswers('salary_floor', true)">放宽工资要求</van-button>
-        <van-button size="large" block data-testid="relax-commute" @click="editAnswers('commute', true)">放宽通勤</van-button>
-        <van-button size="large" block data-testid="redo-quiz" @click="editAnswers(undefined, true)">重新答题</van-button>
-        <van-button size="large" block @click="goLogin">登录 / 注册</van-button>
-      </div>
+      <MatchExits replace :relax-field="preview.relaxField" @login="goLogin" />
       <div class="page-bottom-gap"></div>
     </div>
   </div>

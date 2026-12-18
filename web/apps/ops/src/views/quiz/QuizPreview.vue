@@ -128,7 +128,11 @@ function next() {
         <section v-for="(q, k) in rows" :key="q.seq" class="sub-q" :class="{ follow: k > 0 }">
           <h1 class="stem">{{ q.stem || '（未填写题干）' }}</h1>
           <p v-if="q.hint" class="stem-d">{{ q.hint }}</p>
-          <div v-if="q.questionType === 'NUMBER'" class="num">
+          <div v-if="q.questionType === 'NUMBER' && q.config?.input === 'BIRTH_YM'" class="area">
+            <div class="area-sel"><span>点这里选出生的年和月</span><IconChevronDown :size="18" /></div>
+            <p class="num-tip">选好后自动换算成年龄（{{ q.config?.min ?? '?' }}–{{ q.config?.max ?? '?' }} 岁），只保存年龄</p>
+          </div>
+          <div v-else-if="q.questionType === 'NUMBER'" class="num">
             <span class="num-btn">−</span>
             <span class="num-box"><span class="num-ph">比如 28</span><span v-if="q.config?.unit" class="num-unit">{{ q.config.unit }}</span></span>
             <span class="num-btn">+</span>
@@ -136,7 +140,6 @@ function next() {
           </div>
           <div v-else-if="q.questionType === 'AREA'" class="area">
             <div v-for="a in ['省', '市', '区 / 县']" :key="a" class="area-sel"><span>选择{{ a }}</span><IconChevronDown :size="18" /></div>
-            <div class="area-in">镇 / 街道（可以不填）</div>
           </div>
           <div v-else-if="q.questionType === 'MATRIX'" class="mtx">
             <div v-for="r in q.options" :key="r.code" class="mrow">

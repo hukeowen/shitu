@@ -20,6 +20,9 @@ public final class Consistency {
     /** 工资档位从低到高，以及每档的下限（与题库 v3 的选项一致）。 */
     private static final List<String> BRACKETS = List.of("BELOW_4000", "R4000_5000", "R5000_6000", "R6000_8000", "R8000_10000", "ABOVE_10000");
     private static final int[] BRACKET_MIN = {0, 4000, 5001, 6001, 8001, 10001};
+    /** 题库 v4（D-79）压成三档。 */
+    private static final List<String> BRACKETS_V4 = List.of("BELOW_5000", "R5000_7000", "ABOVE_7000");
+    private static final int[] BRACKET_MIN_V4 = {0, 5000, 7001};
     static final int SALARY_GAP_BRACKETS = 2;
 
     private Consistency() {
@@ -29,7 +32,9 @@ public final class Consistency {
         List<String> out = new ArrayList<>();
         if (!p.salaryUnsure() && p.salaryFloorMin() != null && p.lastSalaryRange() != null) {
             int last = BRACKETS.indexOf(p.lastSalaryRange());
-            if (last >= 0 && bracketOf(p.salaryFloorMin()) - last >= SALARY_GAP_BRACKETS) {
+            int lastV4 = BRACKETS_V4.indexOf(p.lastSalaryRange());
+            if ((last >= 0 && bracketOf(p.salaryFloorMin(), BRACKET_MIN) - last >= SALARY_GAP_BRACKETS)
+                    || (lastV4 >= 0 && bracketOf(p.salaryFloorMin(), BRACKET_MIN_V4) - lastV4 >= SALARY_GAP_BRACKETS)) {
                 out.add(SALARY_GAP_LARGE);
             }
         }
@@ -53,9 +58,13 @@ public final class Consistency {
     }
 
     static int bracketOf(int amount) {
+        return bracketOf(amount, BRACKET_MIN);
+    }
+
+    static int bracketOf(int amount, int[] mins) {
         int i = 0;
-        for (int k = 0; k < BRACKET_MIN.length; k++) {
-            if (amount >= BRACKET_MIN[k]) {
+        for (int k = 0; k < mins.length; k++) {
+            if (amount >= mins[k]) {
                 i = k;
             }
         }

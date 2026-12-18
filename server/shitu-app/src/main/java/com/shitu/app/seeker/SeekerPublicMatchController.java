@@ -66,7 +66,7 @@ public class SeekerPublicMatchController {
     public ApiResponse<MatchService.PreviewOutcome> preview(@Valid @RequestBody PreviewRequest req) {
         String ip = ClientInfo.ip();
         BizException.check(limiter.tryAcquire("match-preview:" + (ip == null ? "unknown" : ip), PREVIEW_PER_HOUR,
-                Duration.ofHours(1)), ErrorCode.SYS_TOO_MANY_REQUESTS, "试得有点多了，请过一小时再试；登录后可以直接匹配");
+                Duration.ofHours(1)), ErrorCode.SYS_TOO_MANY_REQUESTS, "试得有点多了，请过一小时再试；登录后可以继续");
         String companyId = channels.resolve(req.channelCode())
                 .filter(ChannelCodeService.Resolved::bindsCompany)
                 .map(ChannelCodeService.Resolved::companyId)

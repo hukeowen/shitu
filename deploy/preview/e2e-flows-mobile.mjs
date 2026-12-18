@@ -549,19 +549,21 @@ export default (h) => {
       const sessions = `SELECT COUNT(*) FROM match_session WHERE user_id = '${p.userId}'`
       const answer = async () => {
         await h.answerQuiz()
-        await ui.click('看看有哪些活')
-        await ui.see('给你找到', 20000)
+        await ui.clickSel('[data-testid="quiz-next"]') // 看匹配结果
+        await ui.see(/给你匹配到|当前匹配到/, 20000)
       }
       await h.loginSeeker(p.phone)
       await ui.goto('/match')
-      await ui.see('这次会给你找')
+      await ui.see('请回答下面几个问题')
       const n0 = num(sessions)
-      await ui.clickSel('.bottom-bar .van-button--primary') // 开始回答
       await answer()
       expectDb(sessions, n0 + 1)
-      await ui.click('都不满意，重新找')
-      await ui.see('已回答') // 上次的答案还在，逐题确认
-      await answer()
+      // D-78：不满意 → 放宽要求 → 只改一道题，直接重新匹配
+      await ui.clickSel('[data-testid="exit-relax"]')
+      await ui.click('上班路程放远一点')
+      await ui.see('按新要求重新匹配')
+      await ui.clickSel('[data-testid="quiz-next"]')
+      await ui.see(/给你匹配到|当前匹配到/, 20000)
       expectDb(sessions, n0 + 2)
       await ui.click('查看并报名')
       await ui.see('面试信息')
@@ -618,7 +620,7 @@ export default (h) => {
       await ui.goto('/reports')
       await ui.see('爽约')
       await ui.goto('/match')
-      await ui.see('这次会给你找')
+      await ui.see('请回答下面几个问题')
     },
 
     /**

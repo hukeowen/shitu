@@ -39,3 +39,9 @@ SELECT 'advances left', COUNT(*) FROM advance_request;
 -- 名额：每次验收报名占掉演示岗位一个名额，快占满的补一些，免得演示数据脚本和下次验收匹配不到岗位
 UPDATE job SET quota_total = quota_total + 30, quota_remaining = quota_remaining + 30
  WHERE company_id IN ('C10001', 'C10002', 'C10003') AND job_status = 'RECRUITING' AND quota_remaining < 10;
+
+-- 职业规划「让规划师联系我」验收留下的反馈（D-78）
+DELETE FROM feedback WHERE content LIKE '【职业规划咨询】%在电子厂做普工两年了%';
+
+-- 「招聘老师 1 对 1 帮我找」验收留下的工单（D-79）：只删验收求职者（139 / 136 开头的临时号在上面已清）提交的
+DELETE FROM feedback WHERE content LIKE '【人工找工作】%' AND created_at >= CURDATE() - INTERVAL 1 DAY;

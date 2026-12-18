@@ -63,7 +63,7 @@ const emptyText = computed<{ t: string; d: string }>(() => {
   if (status.value === 'EMPLOYED') return { t: '暂无顾问推荐', d: '你已入职在岗。顾问推荐只在求职期间、没有找到合适岗位时出现。' }
   if (status.value === 'PENDING_CONFIRM') return { t: '暂无顾问推荐', d: '你已通过面试、正在办理入职，这期间顾问不会推荐新的岗位。' }
   if (appliedLock.value) return { t: '暂无顾问推荐', d: '你已有进行中的报名，面试结果出来前顾问不会推荐新的岗位。' }
-  return { t: '暂无顾问推荐', d: '暂时没找到合适的活时，顾问会帮你挑，挑好了显示在这里。' }
+  return { t: '暂无顾问推荐', d: '暂时没找到合适的岗位时，顾问会帮你挑，挑好了显示在这里。' }
 })
 
 const DECISION: Record<MyRecommendation['decision'], { t: string; cls: string }> = {

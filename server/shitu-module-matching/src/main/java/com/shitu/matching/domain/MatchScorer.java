@@ -483,12 +483,22 @@ public final class MatchScorer {
 
         // 住宿安排
         LivingPlan lp = p.livingPlan() == null ? LivingPlan.UNSURE : p.livingPlan();
-        int living = switch (lp) {
-            case DORM -> j.hasDorm() ? N_LIVING : 0;
-            case HOME -> range ? 8 : c.tier() == Tier.UNKNOWN ? 5 : 0;
-            case RENT -> j.hasLivingSupport() ? 6 : 4;
-            case UNSURE -> j.hasLivingSupport() ? 6 : 3;
-        };
+        int living;
+        if (p.livingPlan() == null && p.legacy() == null && p.commuteAccept() != null) {
+            // 题库 v4 不再问「上班后住哪儿」（D-79）：按通勤那一题推——选了时间的按每天来回算，选「能住宿舍」的看岗位有没有宿舍
+            living = switch (ca) {
+                case WITHIN_30MIN, WITHIN_60MIN -> range ? 8 : c.tier() == Tier.UNKNOWN ? 5 : j.hasLivingSupport() ? 4 : 0;
+                case DORM -> j.hasDorm() ? N_LIVING : 3;
+                case FLEXIBLE -> j.hasLivingSupport() ? 6 : 3;
+            };
+        } else {
+            living = switch (lp) {
+                case DORM -> j.hasDorm() ? N_LIVING : 0;
+                case HOME -> range ? 8 : c.tier() == Tier.UNKNOWN ? 5 : 0;
+                case RENT -> j.hasLivingSupport() ? 6 : 4;
+                case UNSURE -> j.hasLivingSupport() ? 6 : 3;
+            };
+        }
 
         // 到岗时间
         AvailableTime at = p.availableTime() == null ? AvailableTime.UNSURE : p.availableTime();

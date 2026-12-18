@@ -56,11 +56,11 @@ class QuizV3PreviewIT extends FlowItSupport {
     }
 
     @Test
-    void 游客读到的是v3题库_七道大题_工种选项按在招岗位动态生成() throws Exception {
+    void 游客读到的是v4题库_七道大题_每题最多四个选项() throws Exception {
         Company c = company();
         job(c, c.projectId(), "题库动态选项岗位", 5);
         JsonNode quiz = data(call(get("/api/v1/seeker/public/quiz"), null, null));
-        assertThat(quiz.get("name").asText()).contains("问事实不问福利");
+        assertThat(quiz.get("name").asText()).contains("每题最多四个选项");
         JsonNode qs = quiz.get("questions");
         assertThat(qs).hasSize(12);
         List<String> fields = new ArrayList<>();
@@ -70,46 +70,46 @@ class QuizV3PreviewIT extends FlowItSupport {
             groups.add(q.get("groupNo").asInt());
         });
         assertThat(fields).containsExactly("job_history", "job_reject", "last_salary", "salary_floor", "current_area", "commute",
-                "commute_cond", "relocate", "age", "work_conditions", "living_plan", "available_time");
+                "commute_cond", "relocate", "age", "work_conditions", "health", "available_time");
         assertThat(groups).as("七道大题").containsExactly(1, 1, 2, 2, 3, 3, 3, 3, 4, 5, 6, 7);
 
-        // 第 1 题：多选，最多 3 个；选项 = 在招岗位的工种 + 固定的「其他」「都没做过」
+        // 每道选择题最多 4 个选项（矩阵题是 4 行），没有靠展开才看得到的选项
+        qs.forEach(q -> assertThat(q.get("options").size()).as(q.get("profileField").asText()).isLessThanOrEqualTo(4));
+        // 第 1 题：多选，三个互不交叉的大类 +「都没做过」（不再按在招岗位列十几个工种）
         JsonNode history = qs.get(0);
         assertThat(history.get("questionType").asText()).isEqualTo("MULTI");
-        assertThat(history.get("config").get("maxPick").asInt()).isEqualTo(3);
         assertThat(history.get("config").get("exclusive").toString()).isEqualTo("[\"NONE_DONE\"]");
-        assertThat(history.get("config").get("dynamic").asText()).isEqualTo("JOB_TAGS");
-        List<String> historyCodes = codes(history.get("options"));
-        assertThat(historyCodes).contains("ELECTRONICS").endsWith("OTHER", "NONE_DONE").doesNotHaveDuplicates();
-        assertThat(find(history.get("options"), "code", "ELECTRONICS").get("label").asText()).isEqualTo("电子厂组装 / 包装");
-        Integer recruitingTypes = jdbc.queryForObject("SELECT COUNT(DISTINCT job_type) FROM job WHERE job_status = 'RECRUITING' "
-                + "AND quota_remaining > 0 AND job_type <> 'OTHER'", Integer.class);
-        assertThat(historyCodes.size() - 2).as("只列真实在招的工种").isGreaterThanOrEqualTo(recruitingTypes).isLessThanOrEqualTo(11);
+        assertThat(history.get("config").has("dynamic")).isFalse();
+        assertThat(codes(history.get("options"))).containsExactly("GRP_LINE", "GRP_SKILLED", "GRP_OTHER", "NONE_DONE");
+        assertThat(find(history.get("options"), "code", "GRP_LINE").get("label").asText()).isEqualTo("流水线普工");
         JsonNode reject = qs.get(1);
-        assertThat(codes(reject.get("options"))).contains("ELECTRONICS").endsWith("OTHER", "NONE");
+        assertThat(codes(reject.get("options"))).containsExactly("GRP_LINE", "GRP_SKILLED", "GRP_OTHER", "NONE");
         assertThat(reject.get("config").get("showIf").get("field").asText()).isEqualTo("job_history");
         assertThat(reject.get("config").get("showIf").get("notCodes").toString()).isEqualTo("[\"NONE_DONE\"]");
 
         // 第 2 题：两个工资小题都是到手档位
-        assertThat(codes(qs.get(2).get("options"))).containsExactly("BELOW_4000", "R4000_5000", "R5000_6000", "R6000_8000",
-                "R8000_10000", "ABOVE_10000", "UNKNOWN");
-        assertThat(codes(qs.get(3).get("options"))).hasSize(7).endsWith("UNKNOWN");
+        assertThat(codes(qs.get(2).get("options"))).containsExactly("BELOW_5000", "R5000_7000", "ABOVE_7000", "UNKNOWN");
+        assertThat(codes(qs.get(3).get("options"))).hasSize(4).endsWith("UNKNOWN");
         // 第 3 题：区域 + 通勤 + 两级追问
         assertThat(qs.get(4).get("questionType").asText()).isEqualTo("AREA");
-        assertThat(codes(qs.get(5).get("options"))).containsExactly("WITHIN_30MIN", "WITHIN_60MIN", "DORM", "FLEXIBLE");
+        assertThat(codes(qs.get(5).get("options"))).containsExactly("WITHIN_60MIN", "DORM", "FLEXIBLE");
         assertThat(qs.get(6).get("config").get("showIf").toString()).contains("\"field\":\"commute\"").contains("FLEXIBLE");
         assertThat(qs.get(7).get("config").get("showIf").toString()).contains("\"field\":\"commute_cond\"").contains("RELOCATE");
-        // 第 4 题：年龄 18–60
+        // 第 4 题：选出生年月，页面换算成年龄（18–60）提交
         JsonNode age = qs.get(8);
         assertThat(age.get("questionType").asText()).isEqualTo("NUMBER");
         assertThat(age.get("config").get("min").asInt()).isEqualTo(18);
         assertThat(age.get("config").get("max").asInt()).isEqualTo(60);
-        // 第 5 题：六行矩阵，「看情况」的追问是四个固定选项
+        assertThat(age.get("config").get("input").asText()).isEqualTo("BIRTH_YM");
+        assertThat(age.get("stem").asText()).contains("生日");
+        // 第 5 题：四行矩阵，「看情况」的追问是四个固定选项
         JsonNode cond = qs.get(9);
         assertThat(cond.get("questionType").asText()).isEqualTo("MATRIX");
-        assertThat(codes(cond.get("options"))).containsExactly("DAY", "NIGHT", "STAND", "SIT", "OVERTIME", "PHYSICAL");
+        assertThat(codes(cond.get("options"))).containsExactly("NIGHT", "STAND", "OVERTIME", "PHYSICAL");
         assertThat(codes(cond.get("config").get("followUpOptions"))).containsExactly("SUBSIDY_BETTER", "OCCASIONALLY_OK", "COMP_TIME", "UNCLEAR");
-        assertThat(codes(qs.get(10).get("options"))).containsExactly("HOME", "DORM", "RENT", "UNSURE");
+        assertThat(codes(qs.get(10).get("options"))).as("身体情况：只问能不能干活").containsExactly("GOOD", "MINOR", "LIMITED", "TALK");
+        assertThat(qs.get(10).toString()).doesNotContain("传染").doesNotContain("残疾").doesNotContain("社保");
+        assertThat(qs.get(11).get("options").get(0).get("label").asText()).isEqualTo("三天内");
         assertThat(codes(qs.get(11).get("options"))).containsExactly("ANYTIME", "WITHIN_WEEK", "WITHIN_MONTH", "UNSURE");
         // 禁用词不出现在题目里
         assertThat(quiz.toString()).doesNotContain("期望薪资").doesNotContain("房补").doesNotContain("夫妻房").doesNotContain("餐补")
@@ -121,10 +121,13 @@ class QuizV3PreviewIT extends FlowItSupport {
                 .as("v1 归档保留").isGreaterThanOrEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM quiz_version WHERE name LIKE '%不问期望工资%' AND status = 'ARCHIVED'", Integer.class))
                 .as("v2 归档保留").isGreaterThanOrEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM quiz_version WHERE name LIKE '%问事实不问福利%' AND status = 'ARCHIVED'", Integer.class))
+                .as("v3 归档保留").isGreaterThanOrEqualTo(1);
         // 字典里有新枚举和画像取值
         JsonNode dict = data(call(get("/api/v1/dict"), null, null));
         for (String name : List.of("JobType", "StandType", "PhysicalLevel", "OvertimeReq", "DormType", "MealType", "LatestArrival",
-                "PayFrequency", "SalaryPart", "MatchLevel", "SalaryRange", "CommuteAccept", "LivingPlan", "AvailableTime")) {
+                "PayFrequency", "SalaryPart", "MatchLevel", "SalaryRange", "CommuteAccept", "LivingPlan", "AvailableTime", "Health",
+                "NoMatchCause")) {
             assertThat(dict.has(name)).as(name).isTrue();
         }
         assertThat(dict.get("JobType").toString()).contains("CLEANING_SECURITY").contains("TEXTILE").contains("CONSTRUCTION");
@@ -177,9 +180,9 @@ class QuizV3PreviewIT extends FlowItSupport {
         JsonNode err = preview(ip, Map.of("answers", v3Answers(city, 9, Map.of("seq", 9, "number", 12))));
         assertThat(code(err)).isEqualTo("SYS_4000");
         assertThat(err.get("message").asText()).contains("18–60");
-        JsonNode tooMany = preview(ip, Map.of("answers", v3Answers(city, 1,
-                Map.of("seq", 1, "codes", List.of("ELECTRONICS", "QC", "FOOD", "GENERAL")))));
-        assertThat(tooMany.get("message").asText()).contains("最多选 3 个");
+        JsonNode both = preview(ip, Map.of("answers", v3Answers(city, 1,
+                Map.of("seq", 1, "codes", List.of("GRP_LINE", "NONE_DONE")))));
+        assertThat(both.get("message").asText()).contains("就不能再选别的");
 
         // 每个 IP 每小时 120 次（上面已用 5 次）
         for (int i = 0; i < 115; i++) {
@@ -192,7 +195,7 @@ class QuizV3PreviewIT extends FlowItSupport {
     }
 
     @Test
-    void 登录后用同一份v3答案正式匹配_渠道归属照常绑定() throws Exception {
+    void 登录后用同一份答案正式匹配_渠道归属照常绑定() throws Exception {
         Company c = company();
         String j1 = job(c, c.projectId(), "正式匹配岗位", 5);
         String code = data(call(post("/api/v1/tenant/channel-codes"), c.owner(), Map.of("name", "先答题海报"))).get("code").asText();
@@ -213,8 +216,11 @@ class QuizV3PreviewIT extends FlowItSupport {
         JsonNode profile = json.readTree((String) row.get("profile"));
         assertThat(profile.get("profileVersion").asInt()).isEqualTo(3);
         assertThat(profile.get("jobHistory").get(0).asText()).isEqualTo("ELECTRONICS");
-        assertThat(profile.get("salaryFloorMin").asInt()).isEqualTo(5001);
-        assertThat(profile.get("livingPlan").asText()).isEqualTo("DORM");
+        assertThat(profile.get("jobHistory").toString()).as("大类展开成具体工种").contains("GENERAL").contains("FOOD").contains("TEXTILE").doesNotContain("QC");
+        assertThat(profile.get("salaryFloorMin").asInt()).isEqualTo(5000);
+        assertThat(profile.has("livingPlan")).as("v4 不再问住哪儿").isFalse();
+        assertThat(profile.get("health").asText()).isEqualTo("GOOD");
+        assertThat(m.has("relaxField") && !m.get("relaxField").isNull()).as("匹配到了就没有放宽建议").isFalse();
         assertThat(profile.get("currentArea").get("city").asText()).isEqualTo(city);
         assertThat(((Number) row.get("profile_version")).intValue()).isEqualTo(3);
         assertThat(json.readTree((String) row.get("default_flags")).size()).isZero();
@@ -229,13 +235,13 @@ class QuizV3PreviewIT extends FlowItSupport {
         assertThat(snapProfile.get("salaryFloorMin").asText()).isEqualTo("已隐藏");
         assertThat(snapProfile.get("salaryFloorMax").asText()).isEqualTo("已隐藏");
         assertThat(snapProfile.get("jobHistory").get(0).asText()).as("其余画像照常返回").isEqualTo("ELECTRONICS");
-        assertThat(snap.get("profile").asText()).doesNotContain("5001");
+        assertThat(snap.get("profile").asText()).doesNotContainPattern("\"salaryFloorMin\":\\s*5000");
         assertThat(snap.get("answers").asText()).contains("已隐藏").contains("\"matrix\"");
         long hiddenAnswers = java.util.stream.StreamSupport.stream(json.readTree(snap.get("answers").asText()).spliterator(), false)
                 .filter(x -> "已隐藏".equals(x.path("code").asText())).count();
         assertThat(hiddenAnswers).as("只盖掉最低工资要求那一题").isEqualTo(1);
         assertThat((String) jdbc.queryForObject("SELECT profile FROM match_session WHERE session_id = ?", String.class, m.get("sessionId").asText()))
-                .as("库里的原始画像不受影响").contains("5001");
+                .as("库里的原始画像不受影响").containsPattern("\"salaryFloorMin\":\\s*5000");
 
         // D-72 「这个不合适」：原因必须是规定的几种；只能点最近一次结果里的岗位
         assertThat(code(call(post("/api/v1/seeker/match/feedback"), s, Map.of("jobId", j1, "reason", "WHATEVER")))).isEqualTo("SYS_4000");
@@ -293,21 +299,44 @@ class QuizV3PreviewIT extends FlowItSupport {
         // D-74 一致性校验：正常答案不触发；底线比上一份高两档 → 记一条，结果里说明按什么匹配
         String checksSql = "SELECT CAST(consistency_checks AS CHAR) FROM match_session WHERE user_id = ? ORDER BY started_at DESC, session_id DESC LIMIT 1";
         assertThat(jdbc.queryForObject(checksSql, String.class, uid)).isEqualTo("[]");
-        JsonNode gap = data(call(post("/api/v1/seeker/match"), s, Map.of("answers", v3Answers(city, 4, Map.of("seq", 4, "code", "R8000_10000")))));
+        List<Map<String, Object>> gapAnswers = v3Answers(city, 4, Map.of("seq", 4, "code", "ABOVE_7000"));
+        gapAnswers.replaceAll(x -> ((Integer) x.get("seq")) == 3 ? Map.of("seq", 3, "code", "BELOW_5000") : x);
+        JsonNode gap = data(call(post("/api/v1/seeker/match"), s, Map.of("answers", gapAnswers)));
         assertThat(jdbc.queryForObject(checksSql, String.class, uid)).contains("SALARY_GAP_LARGE");
         assertThat(gap.get("defaultNotes").toString()).contains("按你填写的最低要求匹配，实际岗位工资以岗位详情为准");
         JsonNode fn = data(call(get("/api/v1/ops/reports/quiz-funnel?days=7"), ops, null));
         assertThat(fn.get("sessionsInconsistent").asInt()).isGreaterThanOrEqualTo(1);
         assertThat(fn.get("sessionsChecked").asInt()).isGreaterThanOrEqualTo(fn.get("sessionsInconsistent").asInt());
+        // D-79：没匹配到（绝对不做流水线普工，而这家公司只有电子厂岗位）→ 不给空结果了事：告诉他先放宽哪一条，原因记给平台
+        List<Map<String, Object>> rejectAnswers = v3Answers(city, 1, Map.of("seq", 1, "codes", List.of("GRP_SKILLED")));
+        rejectAnswers.replaceAll(x -> ((Integer) x.get("seq")) == 2 ? Map.of("seq", 2, "codes", List.of("GRP_LINE")) : x);
+        JsonNode none = data(call(post("/api/v1/seeker/match"), s, Map.of("answers", rejectAnswers)));
+        assertThat(none.get("matched").asBoolean()).isFalse();
+        assertThat(none.get("relaxField").asText()).isEqualTo("job_reject");
+        assertThat(none.toString()).as("原因编码和数量不给求职者").doesNotContain("HARD_FILTER").doesNotContain("filtered");
+        assertThat(data(call(get("/api/v1/seeker/match/latest"), s, null)).get("relaxField").asText()).isEqualTo("job_reject");
+        JsonNode diag = json.readTree(jdbc.queryForObject("SELECT CAST(diagnosis AS CHAR) FROM match_session WHERE session_id = ?",
+                String.class, none.get("sessionId").asText()));
+        assertThat(diag.get("cause").asText()).isEqualTo("HARD_FILTER");
+        assertThat(diag.get("filtered").get("JOB_REJECT").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(diag.get("relaxed").get("job_reject").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(diag.get("relaxed").get("salary_floor").asInt()).isZero();
+        fn = data(call(get("/api/v1/ops/reports/quiz-funnel?days=7"), ops, null));
         assertThat(fn.get("sessions").asInt()).isGreaterThanOrEqualTo(fn.get("sessionsChecked").asInt());
+        assertThat(fn.get("sessionsNoMatch").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(fn.get("noMatchCauses").get("HARD_FILTER").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(fn.get("noMatchCauses").size()).isEqualTo(5);
 
         // 年龄超出岗位年龄要求（默认 18–45）→ 被过滤
         JsonNode m2 = data(call(post("/api/v1/seeker/match"), s, Map.of("answers", v3Answers(city, 9, Map.of("seq", 9, "number", 50)))));
         assertThat(jobIds(m2)).doesNotContain(j1);
+        assertThat(jdbc.queryForObject("SELECT JSON_UNQUOTE(JSON_EXTRACT(diagnosis, '$.cause')) FROM match_session WHERE session_id = ?",
+                String.class, m2.get("sessionId").asText())).as("年龄不符：放宽哪条都没用").isEqualTo("HARD_FILTER");
+        assertThat(m2.has("relaxField") && !m2.get("relaxField").isNull()).isFalse();
     }
 
     @Test
-    void 默认策略_新手_工资和居住到岗都不确定_通勤看情况() throws Exception {
+    void 默认策略_新手_工资不确定_通勤看情况_身体情况想当面说() throws Exception {
         Company c = company();
         String j1 = job(c, c.projectId(), "默认策略岗位", 5);
         String code = data(call(post("/api/v1/tenant/channel-codes"), c.owner(), Map.of("name", "默认策略海报"))).get("code").asText();
@@ -323,21 +352,21 @@ class QuizV3PreviewIT extends FlowItSupport {
         a.add(Map.of("seq", 9, "number", 22));
         a.add(Map.of("seq", 10, "matrix", Map.of("DAY", "ACCEPT", "NIGHT", "REJECT", "STAND", "ACCEPT", "SIT", "ACCEPT",
                 "OVERTIME", "DEPENDS", "PHYSICAL", "ACCEPT"), "notes", Map.of("OVERTIME", "COMP_TIME")));
-        a.add(Map.of("seq", 11, "code", "UNSURE"));
+        a.add(Map.of("seq", 11, "code", "TALK"));
         a.add(Map.of("seq", 12, "code", "ANYTIME"));
         JsonNode m = data(call(post("/api/v1/seeker/match"), s, Map.of("answers", a)));
         assertThat(jobIds(m)).contains(j1);
         JsonNode r = m.get("results").get(0);
-        // 工资中间分 15 + 新手配新手友好 20 + 看情况同市 10 + 加班看情况 8 + 还没想好有宿舍 6 + 随时急招 10 = 69，微调后 70 上下
+        // 工资中间分 15 + 新手配新手友好 20 + 看情况同区 12 + 加班看情况 8 + 看情况有宿舍 6 + 三天内急招 10 = 71，微调后 70 上下
         assertThat(r.get("matchLevel").asText()).isIn("MEDIUM", "LOW");
         assertThat(r.get("reason").asText()).contains("你表示没做过这类工作").contains("你未确定最低到手工资");
         assertThat(r.get("risks").toString()).contains("加班").contains("以岗位详情和驻场确认为准");
         assertThat(m.get("defaultNotes").toString()).contains("先按新手友好岗位推荐").contains("按平台同类岗位默认工资区间推荐")
-                .contains("先按通勤可协商的岗位推荐").contains("先按有住宿条件的岗位推荐");
+                .contains("先按通勤可协商的岗位推荐").contains("招聘老师对接时会先和你确认身体情况").doesNotContain("先按有住宿条件的岗位推荐");
         String flags = jdbc.queryForObject("SELECT default_flags FROM match_session WHERE user_id = ? ORDER BY started_at DESC LIMIT 1",
                 String.class, userId(s));
-        assertThat(flags).contains("NEWBIE_DEFAULT", "SALARY_DEFAULT", "COMMUTE_DEFAULT", "CONDITION_DEFAULT", "LIVING_DEFAULT")
-                .doesNotContain("ARRIVAL_DEFAULT");
+        assertThat(flags).contains("NEWBIE_DEFAULT", "SALARY_DEFAULT", "COMMUTE_DEFAULT", "CONDITION_DEFAULT")
+                .doesNotContain("ARRIVAL_DEFAULT").doesNotContain("LIVING_DEFAULT");
         assertThat(data(call(get("/api/v1/seeker/match/latest"), s, null)).get("defaultNotes")).isEqualTo(m.get("defaultNotes"));
 
         // 到岗「一个月内」：不推急招岗位（硬过滤）→ 没有结果，不展示虚假推荐

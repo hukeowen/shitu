@@ -18,13 +18,14 @@ const router = createRouter({
       },
     },
     { path: '/login', component: () => import('@/views/LoginView.vue'), meta: { title: '登录 / 注册', guestOnly: true } },
-    { path: '/reports', component: () => import('@/views/ReportsView.vue'), meta: { tabbar: true, auth: true, title: '我的报名', proto: 'S-25' } },
+    { path: '/reports', component: () => import('@/views/ReportsView.vue'), meta: { auth: true, title: '求职进程', proto: 'S-25' } },
     { path: '/reports/:applicationId', component: () => import('@/views/InterviewView.vue'), meta: { auth: true, title: '报名详情', proto: 'S-24' } },
     // AI 问薪（C-301~C-306）：匹配是岗位的唯一入口（R-01）。
     // D-62 先答题后登录：开场、答题游客也能进；游客答完看打码预览，点「看完整岗位 / 报名」再登录，登录后在 /match/continue 正式匹配
-    { path: '/match', component: () => import('@/views/match/MatchIntroView.vue'), meta: { title: 'AI 问薪', proto: 'S-11' } },
+    // D-78 取消问薪前的介绍页：/match 直接进答题（锁定态由答题页自己提示）
+    { path: '/match', redirect: '/match/quiz' },
     { path: '/match/quiz', component: () => import('@/views/match/QuizView.vue'), meta: { title: 'AI 问薪', proto: 'S-12' } },
-    { path: '/match/preview', component: () => import('@/views/match/MatchPreviewView.vue'), meta: { title: '先看看有哪些活' } },
+    { path: '/match/preview', component: () => import('@/views/match/MatchPreviewView.vue'), meta: { title: '匹配结果' } },
     { path: '/match/continue', component: () => import('@/views/match/MatchContinueView.vue'), meta: { auth: true, title: '找到的岗位' } },
     { path: '/match/result', component: () => import('@/views/match/MatchResultView.vue'), meta: { auth: true, title: '找到的岗位', proto: 'S-16' } },
     // 岗位与报名（C-401~C-408）
@@ -32,7 +33,7 @@ const router = createRouter({
     { path: '/kyc/appeals', component: () => import('@/views/AppealsView.vue'), meta: { auth: true, title: '我的申诉', proto: 'S-46' } },
     { path: '/kyc', component: () => import('@/views/KycView.vue'), meta: { auth: true, title: '实名认证', proto: 'S-21' } },
     { path: '/apply/success', component: () => import('@/views/ApplySuccessView.vue'), meta: { auth: true, title: '报名成功', proto: 'S-23' } },
-    { path: '/messages', component: () => import('@/views/MessagesView.vue'), meta: { auth: true, title: '消息中心', proto: 'S-40' } },
+    { path: '/messages', component: () => import('@/views/MessagesView.vue'), meta: { tabbar: true, auth: true, title: '消息', proto: 'S-40' } },
     // 入职闭环（Sprint 3）：电子签约 → 在岗；我的合同 / 我的工作
     { path: '/contracts/sign', component: () => import('@/views/contract/ContractSignView.vue'), meta: { auth: true, title: '签署劳动合同', proto: 'S-09' } },
     // 【仅开发环境】Mock 电子签的签署页（生产环境签署页在 e签宝）
@@ -51,7 +52,9 @@ const router = createRouter({
     { path: '/resume', component: () => import('@/views/ResumeView.vue'), meta: { auth: true, title: '我的简历', proto: 'S-29' } },
     { path: '/ledger', component: () => import('@/views/LedgerView.vue'), meta: { auth: true, title: '我的台账', proto: 'S-32' } },
     { path: '/me', component: () => import('@/views/MeView.vue'), meta: { tabbar: true, auth: true, title: '我的', proto: 'S-26' } },
-    { path: '/feedback', component: () => import('@/views/FeedbackView.vue'), meta: { tabbar: true, auth: true, title: '问题反馈', proto: 'S-39' } },
+    // 职业规划师建议（D-78）：匹配结果页的第二个出口，没登录也能聊
+    { path: '/career', component: () => import('@/views/CareerView.vue'), meta: { title: '职业规划师建议' } },
+    { path: '/feedback', component: () => import('@/views/FeedbackView.vue'), meta: { auth: true, title: '问题反馈', proto: 'S-39' } },
     // 兜底：不存在的地址给出「页面不存在」，不再悄悄显示首页
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { title: '页面不存在' } },
   ],

@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { errorMessage, seekerApi, useDict, type KycView, type LaborContractView, type MyWork } from '@shitu/api-client'
 import {
-  IconBell, IconBookOpen, IconBriefcase, IconChevronRight, IconClipboardList, IconFilePenLine, IconFileText, IconHeadset, IconIdCard,
+  IconBookOpen, IconBriefcase, IconChevronRight, IconClipboardList, IconFilePenLine, IconFileText, IconHeadset, IconIdCard,
   IconMessageSquare, IconReceipt, IconShieldCheck, IconTriangleExclamationPoint, IconWallet,
 } from '@shitu/ui-icons'
 import { useJourney } from '@/composables/useJourney'
@@ -100,9 +100,9 @@ const rows = [
   { key: 'reports', title: '我的报名', desc: '报名 / 面试进度', to: '/reports', icon: IconClipboardList },
   { key: 'resume', title: '我的简历', desc: '想做的工种、技能、紧急联系人', to: '/resume', icon: IconFilePenLine },
   { key: 'ledger', title: '我的台账', desc: '报名、面试、入职、工资的全部记录', to: '/ledger', icon: IconBookOpen },
-  { key: 'messages', title: '消息中心', desc: '面试 / 合同 / 状态变更通知', to: '/messages', icon: IconBell },
   { key: 'kyc', title: '实名认证', desc: '报名前需完成，提交后不可修改', to: '/kyc', icon: IconIdCard },
   { key: 'appeals', title: '我的申诉', desc: '身份证被占用 / 账号受限的申诉进度', to: '/kyc/appeals', icon: IconShieldCheck },
+  { key: 'career', title: '职业规划师建议', desc: '想学技术、想往上走，聊一聊', to: '/career', icon: IconFilePenLine },
   { key: 'feedback', title: '问题反馈', desc: '投诉、建议、维权求助', to: '/feedback', icon: IconMessageSquare },
 ]
 

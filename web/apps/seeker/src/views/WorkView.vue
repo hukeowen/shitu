@@ -96,7 +96,7 @@ const STEP_TEXT = { done: '已完成', now: '进行中', todo: '未开始' }
 const formBSteps = computed(() => {
   const s = status.value
   const idx = s === 'PRIVATE_PENDING' || s === 'PUBLIC_SEEKING' ? 1 : 0
-  return ['注册', s === 'PRIVATE_PENDING' ? label('UserStatus', 'PRIVATE_PENDING') : '找活', '报名', '入职'].map((t, i) => ({
+  return ['注册', s === 'PRIVATE_PENDING' ? label('UserStatus', 'PRIVATE_PENDING') : '找工作', '报名', '入职'].map((t, i) => ({
     t,
     cls: i < idx ? ('done' as const) : i === idx ? ('now' as const) : ('todo' as const),
   }))
@@ -147,7 +147,7 @@ async function withdrawResign() {
 const cta = computed(() => {
   if (!profile.value || employed.value) return null
   if (applied.value) return status.value === 'PENDING_CONFIRM' && journey.pending ? { text: '去签署劳动合同', path: '/contracts/sign' } : null
-  return profile.value.canStartMatching ? { text: past.value ? '重新求职 · 去 AI 问薪' : '去 AI 问薪找活', path: '/match' } : null
+  return profile.value.canStartMatching ? { text: past.value ? '重新求职 · 去 AI 问薪' : '去 AI 问薪找工作', path: '/match' } : null
 })
 </script>
 
@@ -304,7 +304,7 @@ const cta = computed(() => {
                 <span>{{ STEP_TEXT[s.cls] }}</span>
               </li>
             </ol>
-            <p class="para">你现在还没上班。先去找活，看中了就报名。</p>
+            <p class="para">你现在还没上班。先去找工作，看中了就报名。</p>
             <p v-if="profile.status === 'PRIVATE_PENDING' && profile.boundCompanyName" class="para">服务公司：<b class="strong">{{ profile.boundCompanyName }}</b></p>
             <router-link v-if="journey.pendingRecs.length" to="/recommendations" class="link more">
               专属顾问为你推荐了 {{ journey.pendingRecs.length }} 个岗位<IconChevronRight :size="16" />
@@ -323,7 +323,7 @@ const cta = computed(() => {
               <div><dt>离职</dt><dd>{{ formatServerTime(past.endDate, false).slice(5) }}</dd></div>
             </dl>
             <p v-if="!applied" class="note after">
-              离职后你已转为「{{ label('DomainTag', profile.domainTag) }}」，{{ profile.domainTag === 'PUBLIC' ? '可以找全平台所有劳务公司的岗位。' : '可以重新找活。' }}
+              离职后你已转为「{{ label('DomainTag', profile.domainTag) }}」，{{ profile.domainTag === 'PUBLIC' ? '可以找全平台所有劳务公司的岗位。' : '可以重新找工作。' }}
             </p>
             <router-link to="/contracts" class="link more">查看历史合同<IconChevronRight :size="16" /></router-link>
           </section>

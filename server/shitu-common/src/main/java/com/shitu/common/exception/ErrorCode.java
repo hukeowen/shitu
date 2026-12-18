@@ -47,14 +47,14 @@ public enum ErrorCode {
 
     LC_ILLEGAL_TRANSITION("LC_4001", "当前状态不允许该操作"),
     LC_ACTOR_NOT_ALLOWED("LC_4002", "该角色不能执行此操作"),
-    LC_MATCH_LOCKED("LC_4003", "你已报名岗位，面试结果出来前不能重新匹配"),
+    LC_MATCH_LOCKED("LC_4003", "你已报名岗位，面试结果出来前不能重新找工作"),
     LC_REASON_REQUIRED("LC_4004", "必须填写原因"),
     LC_SOURCE_IMMUTABLE("LC_4005", "来源归属不可修改"),
 
-    APP_QUOTA_FULL("APP_4001", "该岗位名额已满，请重新匹配"),
+    APP_QUOTA_FULL("APP_4001", "这个岗位名额满了，请换一个岗位"),
     APP_DUPLICATE("APP_4002", "你已有进行中的报名"),
     APP_ID_MISMATCH("APP_4003", "两次输入的身份证号码不一致，请重新输入"),
-    APP_NOT_FROM_MATCH("APP_4004", "只能报名匹配结果中的岗位"),
+    APP_NOT_FROM_MATCH("APP_4004", "只能报名推荐给你的岗位"),
     KYC_ID_INVALID("APP_4005", "身份证号码不正确，请核对后重新输入"),
     KYC_UNDERAGE("APP_4006", "未满 16 周岁，暂时不能使用求职服务"),
     KYC_ID_OCCUPIED("APP_4007", "该身份证已绑定其他账号，可以找回原账号或申诉换绑"),

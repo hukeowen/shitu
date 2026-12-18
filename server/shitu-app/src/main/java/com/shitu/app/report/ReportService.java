@@ -163,6 +163,14 @@ public class ReportService {
         m.put("sessionsDefault", count("SELECT COUNT(*) FROM match_session WHERE started_at >= ? AND JSON_LENGTH(default_flags) > 0", Date.valueOf(from)));
         m.put("sessionsChecked", count("SELECT COUNT(*) FROM match_session WHERE started_at >= ? AND consistency_checks IS NOT NULL", Date.valueOf(from)));
         m.put("sessionsInconsistent", count("SELECT COUNT(*) FROM match_session WHERE started_at >= ? AND JSON_LENGTH(consistency_checks) > 0", Date.valueOf(from)));
+        // D-79：没匹配到岗位的次数，以及各原因分别多少次（缺岗位 / 区域没岗位 / 工资底线高 / 硬条件多 / 规则严）
+        m.put("sessionsNoMatch", count("SELECT COUNT(*) FROM match_session WHERE started_at >= ? AND status = 'NO_MATCH'", Date.valueOf(from)));
+        Map<String, Object> causes = new LinkedHashMap<>();
+        for (String c : com.shitu.matching.domain.NoMatchDiagnosis.CAUSES) {
+            causes.put(c, count("SELECT COUNT(*) FROM match_session WHERE started_at >= ? AND status = 'NO_MATCH' "
+                    + "AND JSON_UNQUOTE(JSON_EXTRACT(diagnosis, '$.cause')) = '" + c + "'", Date.valueOf(from)));
+        }
+        m.put("noMatchCauses", causes);
         m.put("steps", quizSteps(from));
         m.put("dismiss", dismissStats(from));
         return m;

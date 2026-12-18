@@ -29,6 +29,8 @@ public class MatchSession {
     private String defaultFlags;
     /** JSON 字符串数组：这次答案触发的一致性校验（D-74，V1_8_3）；null = 早于 D-74 的会话 */
     private String consistencyChecks;
+    /** JSON：没匹配到岗位时的原因诊断（NoMatchDiagnosis，D-79，V1_8_4）；匹配到了为 null。只给平台看 */
+    private String diagnosis;
     /** MATCHED / NO_MATCH */
     private String status;
     private LocalDateTime startedAt;

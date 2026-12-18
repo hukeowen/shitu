@@ -20,7 +20,9 @@ export function useQuizEdit() {
       }
     }
     match.setStep(step)
-    await (replace ? router.replace('/match/quiz') : router.push('/match/quiz'))
+    // 指定了要改哪一条：答题页只改这一道，改完直接重新匹配（D-78「放宽要求」）
+    const to = field ? '/match/quiz?relax=1' : '/match/quiz'
+    await (replace ? router.replace(to) : router.push(to))
   }
 
   return { editAnswers }

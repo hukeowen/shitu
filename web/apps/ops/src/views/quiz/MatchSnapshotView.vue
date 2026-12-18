@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { errorMessage, isApiError, opsApi, useDict, type MatchSnapshot } from '@shitu/api-client'
+import { dictLabel, errorMessage, isApiError, opsApi, useDict, type MatchSnapshot } from '@shitu/api-client'
 import { IconInbox, IconSearch, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import { isNetwork } from '@/composables/boxSubmit'
 import { fmtDateTimeSec, prettyJson } from '@/utils/format'
@@ -23,6 +23,27 @@ const asked = ref('')
 // 这两个要写在 lookup 前面：页面带着会话 ID 打开时，下面的 watch 会立刻调用 lookup
 const FLOOR_FIELDS = ['salary_floor', 'expect_salary']
 const floorSeqs = ref<Set<number> | null>(null)
+
+/** D-79 没匹配到的原因诊断：只给平台看，求职者端只提示先放宽哪一条 */
+const RELAX_NAME: Record<string, string> = { commute: '通勤 / 外地', work_conditions: '工作条件', job_reject: '不想做的工种', salary_floor: '工资底线', ALL: '四项全放开' }
+const diag = computed(() => {
+  const raw = snap.value?.session.diagnosis
+  if (!raw) return null
+  try {
+    const d = JSON.parse(raw) as { cause?: string; relaxField?: string; candidates?: number; supplyOk?: number; passed?: number; filtered?: Record<string, number>; relaxed?: Record<string, number> }
+    return {
+      cause: d.cause ? dictLabel('NoMatchCause', d.cause) || d.cause : '—',
+      relax: d.relaxField ? (RELAX_NAME[d.relaxField] ?? d.relaxField) : '没有（放宽哪一条都没有岗位）',
+      candidates: d.candidates ?? 0,
+      supplyOk: d.supplyOk ?? 0,
+      passed: d.passed ?? 0,
+      filtered: Object.entries(d.filtered ?? {}).map(([k, n]) => `${k} ${n}`).join('，') || '—',
+      relaxed: Object.entries(d.relaxed ?? {}).map(([k, n]) => `${RELAX_NAME[k] ?? k} → ${n} 个`).join('，') || '—',
+    }
+  } catch {
+    return null
+  }
+})
 
 async function lookup(id: string) {
   const sid = id.trim()
@@ -158,6 +179,17 @@ const answersText = computed(() => {
             <div><dt>引擎版本</dt><dd>v{{ s.engineVersionId }}</dd></div>
             <div><dt>匹配范围</dt><dd>{{ scopeText(s.scope) }} <span class="dim">{{ s.scope }}</span></dd></div>
             <div><dt>限定公司</dt><dd>{{ s.scopeCompanyId ?? '—' }}</dd></div>
+          </dl>
+        </section>
+
+        <section v-if="diag" class="blk" data-testid="snap-diagnosis">
+          <h3 class="blk-t">没匹配到的原因 <small>diagnosis</small></h3>
+          <dl class="desc-list">
+            <div><dt>原因</dt><dd>{{ diag.cause }}</dd></div>
+            <div><dt>建议先放宽</dt><dd>{{ diag.relax }}</dd></div>
+            <div><dt>范围内岗位</dt><dd>{{ diag.candidates }} 个，其中平台侧能推的 {{ diag.supplyOk }} 个，过了全部硬条件的 {{ diag.passed }} 个</dd></div>
+            <div><dt>被哪条挡掉</dt><dd>{{ diag.filtered }}</dd></div>
+            <div><dt>单放宽一条后</dt><dd>{{ diag.relaxed }}</dd></div>
           </dl>
         </section>
 

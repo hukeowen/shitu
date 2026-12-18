@@ -67,7 +67,7 @@ function onSubmitted(r: CancelRequestMine) {
 
     <template v-else-if="card">
       <div class="crq-hd"><h4>不去了？</h4></div>
-      <p class="crq-tip first">你不能直接取消报名，但可以在这里提交申请，驻场老师同意后报名就会取消，之后可以重新找活。</p>
+      <p class="crq-tip first">你不能直接取消报名，但可以在这里提交申请，驻场老师同意后报名就会取消，之后可以重新找工作。</p>
       <van-button block class="crq-btn" @click="open = true">申请取消报名</van-button>
     </template>
     <button v-else type="button" class="crq-link" @click="open = true">不去了或报错了岗位？申请取消报名<IconChevronRight :size="16" /></button>

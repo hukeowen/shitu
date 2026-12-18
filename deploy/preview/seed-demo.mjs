@@ -161,8 +161,11 @@ const HOME_AREAS = {
   无锡: { province: '江苏省', city: '无锡市', district: '新吴区' },
 }
 const areaOf = (co) => co?.area ?? HOME_AREAS.苏州
+/** 题库 v4（D-79）第 1 题按大类选：工种 → 大类编码（后端 JobGroup） */
+const JOB_GROUP = { ELECTRONICS: 'GRP_LINE', GENERAL: 'GRP_LINE', FOOD: 'GRP_LINE', TEXTILE: 'GRP_LINE', MACHINING: 'GRP_SKILLED', QC: 'GRP_SKILLED', WAREHOUSE: 'GRP_SKILLED', CONSTRUCTION: 'GRP_SKILLED' }
+const groupOf = (t) => JOB_GROUP[t] ?? 'GRP_OTHER'
 /**
- * 按目标岗位作答（题库 v3，D-65）：做过的工种 = 目标岗位的工种，公司里别的工种选「绝对不想做」，
+ * 按目标岗位作答（题库 v4，D-79；也兼容 v3）：做过的 = 目标岗位所在的工种大类，公司里别的大类选「绝对不想做」，
  * 这样目标岗位一定进前 3（同项目最多展示 2 个）；工资底线低于岗位到手、住在项目所在区县、条件都接受目标岗位的实际情况。
  * 追问小题按 showIf 决定答不答。
  */
@@ -184,8 +187,20 @@ async function answers(s, job, co) {
     const tier = (v) => (qq.options.find((x) => x.min != null && v >= x.min && v <= x.max) ?? qq.options[0]).code
     let ans
     switch (qq.profileField) {
-      case 'job_history': { const c = tags.filter(has).slice(0, qq.config?.maxPick ?? 3); ans = { codes: c.length ? c : ['OTHER'] }; break }
-      case 'job_reject': { const c = others.filter(has); ans = { codes: c.length ? c : ['NONE'] }; break }
+      case 'job_history': {
+        // v4 按大类选；旧题库按工种选
+        const g = [...new Set(tags.map(groupOf))].filter(has)
+        const c = g.length ? g : tags.filter(has).slice(0, qq.config?.maxPick ?? 3)
+        ans = { codes: c.length ? c : [has('GRP_OTHER') ? 'GRP_OTHER' : 'OTHER'] }
+        break
+      }
+      case 'job_reject': {
+        const mine = new Set(tags.map(groupOf))
+        const g = [...new Set(others.map(groupOf))].filter((x) => !mine.has(x) && has(x))
+        const c = g.length ? g : others.filter(has)
+        ans = { codes: c.length ? c : ['NONE'] }
+        break
+      }
       case 'last_salary': ans = { code: tier(Math.max(3000, mid - 600 + rnd(600))) }; break
       case 'salary_floor': ans = { code: tier(Math.max(3000, Number(job.salaryMin) - 800)) }; break
       case 'current_area': ans = { area: areaOf(co) }; break
@@ -204,6 +219,7 @@ async function answers(s, job, co) {
         break
       }
       case 'living_plan': ans = { code: job.dormType && job.dormType !== 'NONE' ? ['DORM', 'DORM', 'UNSURE', 'RENT'][rnd(4)] : ['HOME', 'RENT'][rnd(2)] }; break
+      case 'health': ans = { code: has('GOOD') ? ['GOOD', 'GOOD', 'GOOD', 'MINOR'][rnd(4)] : qq.options[0].code }; break
       case 'available_time': ans = { code: ['ANYTIME', 'ANYTIME', 'WITHIN_WEEK'][rnd(3)] }; break
       default: ans = qq.options.length ? { code: qq.options[rnd(qq.options.length)].code } : {}
     }

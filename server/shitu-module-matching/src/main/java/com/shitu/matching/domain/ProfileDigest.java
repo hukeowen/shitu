@@ -19,7 +19,8 @@ public final class ProfileDigest {
 
     private static final Map<String, String> SALARY_RANGE = Map.of(
             "BELOW_4000", "4000 以下", "R4000_5000", "4000—5000", "R5000_6000", "5000—6000",
-            "R6000_8000", "6000—8000", "R8000_10000", "8000—10000", "ABOVE_10000", "10000 以上");
+            "R6000_8000", "6000—8000", "R8000_10000", "8000—10000", "ABOVE_10000", "10000 以上",
+            "BELOW_5000", "5000 以下", "R5000_7000", "5000—7000", "ABOVE_7000", "7000 以上");
     private static final Map<String, String> FOLLOW_UP = Map.of("SUBSIDY_BETTER", "补贴高一点", "OCCASIONALLY_OK", "偶尔可以",
             "COMP_TIME", "有调休", "UNCLEAR", "说不清");
 
@@ -61,17 +62,25 @@ public final class ProfileDigest {
         }
         if (p.availableTime() != null) {
             t.add("到岗：" + switch (p.availableTime()) {
-                case ANYTIME -> "随时可以";
+                case ANYTIME -> "三天内 / 随时";
                 case WITHIN_WEEK -> "一周内";
                 case WITHIN_MONTH -> "一个月内";
                 case UNSURE -> "还不确定";
+            });
+        }
+        if (p.health() != null) {
+            t.add("身体情况：" + switch (p.health()) {
+                case GOOD -> "能正常上班";
+                case MINOR -> "有点小毛病，不影响干活";
+                case LIMITED -> "有些活干不了，对接时先确认";
+                case TALK -> "本人想当面说，对接时先确认";
             });
         }
         return t;
     }
 
     private static String jobs(List<JobType> list) {
-        return String.join("、", list.stream().map(JobType::label).toList());
+        return String.join("、", JobGroup.labels(list));
     }
 
     private static String area(MatchProfile.Area a) {
@@ -116,6 +125,9 @@ public final class ProfileDigest {
         }
         Map<Accept, List<String>> by = new EnumMap<>(Accept.class);
         for (Condition c : Condition.values()) {
+            if (!p.asked(c)) {
+                continue;
+            }
             Accept a = p.accept(c);
             String note = a == Accept.DEPENDS && p.conditionNotes() != null ? FOLLOW_UP.get(p.conditionNotes().get(c.name())) : null;
             by.computeIfAbsent(a, k -> new ArrayList<>()).add(note == null ? c.label() : c.label() + "（" + note + "）");

@@ -496,6 +496,8 @@ export interface QuizQuestionConfig {
   exclusive?: string[] | null
   showIf?: QuizShowIf | null
   dynamic?: 'JOB_TAGS' | null
+  /** 数字题的填法：BIRTH_YM = 让用户选出生年月，页面换算成年龄再提交（D-79）；空 = 直接填数字 */
+  input?: 'BIRTH_YM' | null
 }
 
 /**
@@ -621,6 +623,8 @@ export interface MatchOutcome {
   defaultNotes: string[]
   /** 这次结果里本人点了「不合适」的岗位数（D-72）；这些岗位不在 results 里 */
   dismissed?: number
+  /** 没匹配到时：先放宽哪道题最有用（画像字段名，如 commute / salary_floor）；说不出来或匹配到了为空（D-79） */
+  relaxField?: string | null
 }
 
 /** 游客预览卡片：不含岗位编号、公司名称、地址（D-62 先答题后登录） */
@@ -650,6 +654,8 @@ export interface MatchPreviewOutcome {
   quizVersion: number
   /** 本次匹配用到的默认策略说明（同 MatchOutcome.defaultNotes） */
   defaultNotes: string[]
+  /** 没匹配到时：先放宽哪道题最有用（同 MatchOutcome.relaxField） */
+  relaxField?: string | null
 }
 
 export interface SeekerJobDetail {
@@ -940,6 +946,8 @@ export interface MatchSnapshot {
     profile: string
     status: 'MATCHED' | 'NO_MATCH'
     startedAt: string
+    /** 没匹配到时的原因诊断（JSON 字符串，D-79）：cause / relaxField / candidates / supplyOk / passed / filtered / relaxed */
+    diagnosis?: string | null
   }
   results: {
     rankNo: number
@@ -1770,6 +1778,9 @@ export interface QuizFunnel {
   sessionsDefault?: number
   sessionsChecked?: number
   sessionsInconsistent?: number
+  /** 没匹配到岗位的匹配次数，以及各原因分别多少次（D-79；键为 NoMatchCause 字典编码） */
+  sessionsNoMatch?: number
+  noMatchCauses?: Record<string, number>
   /** 按生效题库逐题：entered 进到过这道题的人数；left 最远只做到这道题、之后也没提交答案的人数 */
   steps?: { seq: number; stem: string; entered: number; left: number }[]
   /** 推荐被求职者说「不合适」的情况（D-72） */

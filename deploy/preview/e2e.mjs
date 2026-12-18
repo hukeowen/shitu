@@ -72,7 +72,7 @@ async function loginSeeker(phone) {
   await ui.click('获取验证码')
   await solveCaptcha()
   await ui.clickSel('.agree .van-checkbox')
-  await ui.click('登录 / 注册，开始找活')
+  await ui.clickSel('[data-testid="login-submit"]')
   if ((await ui.url()).startsWith('/login')) throw new Error('求职者登录后还停在登录页')
 }
 async function loginStaff(phone) {
@@ -112,12 +112,21 @@ async function loginOps() {
 }
 
 /**
- * AI 问薪题库 v3（D-65，7 道大题）：做过电子厂 / 没有不想做的 → 上一份 5000—6000、至少 4000—5000 → 现住江苏省苏州市昆山市、通勤 60 分钟内
- * → 28 岁 → 六项工作条件全「接受」→ 住厂里宿舍 → 随时可以。能匹配上演示岗位。
- * 答到最后一题为止，停在「看看有哪些活」按钮前；上次的答案还在时重新跑一遍也一样（已经选中的不会再点，免得把多选点掉）。
- * 选项都按答题页上的 data-testid 点（opt-画像字段-选项编码、mx-行-列、area-open、quiz-next），不靠文字，
- * 免得和页面下方「已回答」里的同名小标签混在一起；翻页后按进度「第 N 题」确认到了下一题。
+ * AI 问薪题库 v4（D-79，7 道大题，每题最多 4 个选项）：做过流水线普工 / 没有不想做的 → 上一份 5000—7000、至少 5000 以下也可以
+ * → 现住江苏省苏州市昆山市、通勤 60 分钟内 → 生日（默认停在 30 岁）→ 四项工作条件全「接受」→ 身体没问题 → 三天内。能匹配上演示岗位。
+ * 答到最后一题为止，停在提交按钮前；上次的答案还在时重新跑一遍也一样（已经选中的不会再点，免得把多选点掉）。
+ * 选项都按答题页上的 data-testid 点（opt-画像字段-选项编码、mx-行-列、area-open、birth-open、quiz-next），不靠文字，
+ * 免得和页面下方「已回答」里的同名小标签混在一起。
  */
+/** 答题页不写「第几题」了（D-78），按进度条上的 data-step 确认翻到了第几道 */
+async function quizStep(n) {
+  for (let i = 0; i < 60; i++) {
+    if (await ui.ev(`!!document.querySelector('[data-testid="quiz-progress"][data-step="${n}"]')`)) return
+    await ui.sleep(250)
+  }
+  throw new Error(`答题页没有到第 ${n} 道题，当前页 ${await ui.url()}`)
+}
+
 async function answerQuiz(over = {}) {
   // over：换掉个别答案（lastSalary / floor / commute 的选项编码），给一致性提示之类的流程用
   const q = (testid) => `[data-testid="${testid}"]`
@@ -130,55 +139,69 @@ async function answerQuiz(over = {}) {
     await ui.clickSel(q(testid), { wait: 2500 })
     if ((await attr(testid, 'aria-checked')) !== 'true') throw new Error(`点了 ${testid} 但没有选中`)
   }
-  const step = (n) => ui.see(new RegExp(`第 ${n} 题`))
+  /** D-79 红线：每道选择题最多 4 个选项，没有「更多选项」 */
+  const atMost4 = async (field) => {
+    const n = await ui.ev(`document.querySelectorAll('[data-testid^="opt-${field}-"]').length`)
+    if (n > 4) throw new Error(`「${field}」这道题有 ${n} 个选项，超过 4 个`)
+    if (await ui.ev(`!!document.querySelector('[data-testid^="more-"]')`)) throw new Error('答题页还有「更多选项」')
+  }
+  const step = quizStep
   const next = async (n) => { await ui.clickSel(q('quiz-next'), { wait: 2500 }); await step(n) }
 
-  // 第 1 题：做过的工作（多选）→ 选了以后同一屏出现「有没有绝对不想做的」→ 没有
+  // 第 1 题：最近做过哪些工作（多选，三个大类 + 都没做过）→ 同一屏出现「有没有绝对不想做的」→ 没有
   await step(1)
-  if ((await attr('opt-job_history-ELECTRONICS', 'aria-checked')) === null) {
-    // 工种选项是按在招岗位生成的：没有电子厂就退一步选列表里的第一个工种
-    const first = await ui.ev(`document.querySelector('[data-testid^="opt-job_history-"]')?.getAttribute('data-testid') ?? null`)
-    if (!first) throw new Error('第 1 题没有任何工种选项')
-    console.log('   ! 第 1 题没有「电子厂」选项，改选 ' + first)
-    await pick(first)
-  } else {
-    await pick('opt-job_history-ELECTRONICS')
-  }
+  await atMost4('job_history')
+  await pick('opt-job_history-GRP_LINE')
+  await atMost4('job_reject')
   await pick('opt-job_reject-NONE')
   await next(2)
 
-  // 第 2 题：上一份到手 5000—6000 → 至少到手 4000—5000
-  await pick('opt-last_salary-' + (over.lastSalary ?? 'R5000_6000'))
-  await pick('opt-salary_floor-' + (over.floor ?? 'R4000_5000'))
+  // 第 2 题：上一份到手 5000—7000 → 最低 5000 以下也可以
+  await atMost4('last_salary')
+  await pick('opt-last_salary-' + (over.lastSalary ?? 'R5000_7000'))
+  await atMost4('salary_floor')
+  await pick('opt-salary_floor-' + (over.floor ?? 'BELOW_5000'))
   await next(3)
 
-  // 第 3 题：现在住哪儿（点开后依次点 省 / 市 / 区县，选完自动关）→ 通勤 60 分钟内
+  // 第 3 题：现在住哪儿（点开后依次点 省 / 市 / 区县，选完自动关；不让填镇街）→ 通勤 60 分钟内
   const area = () => ui.ev(`(document.querySelector(${JSON.stringify(q('area-open'))})?.innerText ?? '')`)
   if (!(await area()).includes('昆山市')) {
     await ui.clickSel(q('area-open'), { wait: 4000 })
-    await ui.see('你现在住哪儿')
     for (const name of ['江苏省', '苏州市', '昆山市']) {
       await ui.click(name, { wait: 2500 })
       await ui.sleep(400)
     }
     if (!(await area()).includes('昆山市')) throw new Error('现居区域没选上：' + (await area()))
   }
+  if (await ui.ev(`!!document.querySelector('.town, input[placeholder*="街道"]')`)) throw new Error('第 3 题还有镇 / 街道输入框')
+  await atMost4('commute')
   await pick('opt-commute-' + (over.commute ?? 'WITHIN_60MIN'))
   await next(4)
 
-  // 第 4 题：年龄
-  await ui.fill('比如 28', '28')
+  // 第 4 题：生日。点开选出生年月（默认停在 30 岁那一年），自动换算年龄；没有加减按钮和数字输入框
+  if (await ui.ev(`!!document.querySelector('.num-btn, input[type="tel"], input[inputmode="numeric"]')`)) throw new Error('第 4 题还能直接填年龄或点加减')
+  const birth = () => ui.ev(`(document.querySelector(${JSON.stringify(q('birth-open'))})?.innerText ?? '')`)
+  if (!/\d+ 岁/.test(await birth())) {
+    await ui.clickSel(q('birth-open'), { wait: 3000 })
+    await ui.click('选好了', { wait: 2500 })
+    await ui.sleep(500)
+    if (!/\d+ 岁/.test(await birth())) throw new Error('生日没选上：' + (await birth()))
+  }
   await next(5)
 
-  // 第 5 题：六项工作条件全部「接受」
-  for (const row of ['DAY', 'NIGHT', 'STAND', 'SIT', 'OVERTIME', 'PHYSICAL']) await pick(`mx-${row}-ACCEPT`)
+  // 第 5 题：四项工作条件全部「接受」
+  const rows = await ui.ev(`[...new Set([...document.querySelectorAll('[data-testid^="mx-"]')].map((e) => e.getAttribute('data-testid').split('-')[1]))].join(',')`)
+  if (rows !== 'NIGHT,STAND,OVERTIME,PHYSICAL') throw new Error('第 5 题应该只有 两班倒 / 站班 / 加班 / 体力活 四行，实际 ' + rows)
+  for (const row of ['NIGHT', 'STAND', 'OVERTIME', 'PHYSICAL']) await pick(`mx-${row}-ACCEPT`)
   await next(6)
 
-  // 第 6 题：住厂里宿舍
-  await pick('opt-living_plan-DORM')
+  // 第 6 题：身体情况（不问病名、不问社保）
+  await atMost4('health')
+  await pick('opt-health-GOOD')
   await next(7)
 
-  // 第 7 题：随时可以（提交按钮「看看有哪些活」由调用方点）
+  // 第 7 题：三天内（提交按钮由调用方点）
+  await atMost4('available_time')
   await pick('opt-available_time-ANYTIME')
 }
 
@@ -190,22 +213,20 @@ async function registerToResult(channel, opts = {}) {
   await ui.goto(channel ? '/r/' + channel : '/')
   await ui.sleep(3000) // 启动页
   // D-62 起游客首页「开始匹配」直接进答题；这里走「先登录」的老路径（先答题的路径见 e2e-flows-guest.mjs）
-  await ui.click('已有账号？登录 / 注册')
+  await ui.clickSel('[data-testid="go-login"]')
   await ui.fill('手机号', p.phone)
   clearSmsLimits()
   await ui.click('获取验证码')
   await solveCaptcha()
   await ui.clickSel('.agree .van-checkbox')
-  await ui.click('登录 / 注册，开始找活')
-  await ui.see(channel ? '专属服务' : '自由求职')
-  await ui.click('开始 AI 问薪')
-  await ui.see('这次会给你找')
-  await ui.clickSel('.bottom-bar .van-button--primary') // 开始回答
+  await ui.clickSel('[data-testid="login-submit"]')
+  await ui.see('只推3个') // D-79：登录后的首页直接是四个模块
+  await ui.click('马上找工作') // D-78：没有介绍页，直接进答题
   await answerQuiz(opts.quiz)
   // opts.stay：答完停在最后一题，提交由调用方来点
   if (opts.stay) return p
-  await ui.click('看看有哪些活')
-  await ui.see('给你找到', 20000)
+  await ui.clickSel('[data-testid="quiz-next"]') // 看匹配结果
+  await ui.see(/给你匹配到|当前匹配到/, 20000)
   return p
 }
 
@@ -300,7 +321,7 @@ const FLOWS = {
     await ui.goto('/messages')
     await ui.see('面试结果')
     await ui.goto('/match')
-    await ui.see('开始回答')
+    await ui.see('请回答下面几个问题')
   },
 
   /** 成员：老板在公司后台新增一个驻场成员 → 新成员用手机号登录驻场端。 */
@@ -622,7 +643,7 @@ const FLOWS = {
 // ==================================================================== 追加的流程文件
 // 同目录下的 e2e-flows-*.mjs 各自 export default (h) => ({ 流程名: async () => {} })，h 是下面这组共用工具；h.ui 是当前浏览器驱动。
 const H = { get ui() { return ui }, sql, redis, expectDb, dec, st, save, out, xlsx, fs, hanzi, idCard, spaced, clearSmsLimits, solveCaptcha, captchaAnswer,
-  loginSeeker, loginStaff, loginConsole, loginOps, registerAndApply, registerToResult, answerQuiz, flows: FLOWS }
+  loginSeeker, loginStaff, loginConsole, loginOps, registerAndApply, registerToResult, answerQuiz, quizStep, flows: FLOWS }
 for (const file of fs.readdirSync(new URL('.', import.meta.url)).filter((n) => /^e2e-flows-.*.mjs$/.test(n)).sort()) {
   const extra = (await import(new URL(file, import.meta.url))).default(H)
   for (const k of Object.keys(extra)) { if (FLOWS[k]) throw new Error('流程名重复：' + k + '（' + file + '）'); FLOWS[k] = extra[k] }

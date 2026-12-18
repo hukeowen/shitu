@@ -475,9 +475,12 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
                   <el-form-item label="单位">
                     <el-input v-model="q.unit" maxlength="8" class="w-unit" :placeholder="readonly ? '—' : '如：岁'" />
                   </el-form-item>
+                  <el-form-item v-if="v3 && q.profileField === 'age'" label="填法">
+                    <el-checkbox v-model="q.birth" :disabled="readonly">选出生年月，自动换算年龄</el-checkbox>
+                  </el-form-item>
                 </div>
               </el-form>
-              <p class="t-xs">求职者端是一个大数字输入框加 − / + 按钮，超出范围不能进下一题{{ v3 && q.profileField === 'age' ? `；年龄范围只能在 ${AGE.min}–${AGE.max} 岁之间` : '' }}</p>
+              <p class="t-xs">求职者端{{ q.birth ? '点开选出生的年和月，自动换算成年龄（只保存年龄，不保存生日）' : '是一个大数字输入框' }}，超出范围不能进下一题{{ v3 && q.profileField === 'age' ? `；年龄范围只能在 ${AGE.min}–${AGE.max} 岁之间` : '' }}</p>
             </div>
 
             <!-- 区域选择题：没有选项 -->

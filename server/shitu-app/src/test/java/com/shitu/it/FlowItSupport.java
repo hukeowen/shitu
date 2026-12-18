@@ -149,25 +149,25 @@ abstract class FlowItSupport {
         return m;
     }
 
-    /** 题库 v3 第 5 题：夜班 / 两班倒不接受，其余都接受（测试岗位都是长白班）。 */
+    /** 第 5 题：两班倒不接受，其余都接受（测试岗位都是长白班）。题库 v4 只有四行，多给的白班、坐班两行会被忽略。 */
     static final Map<String, String> CONDITIONS_OK = Map.of("DAY", "ACCEPT", "NIGHT", "REJECT", "STAND", "ACCEPT",
             "SIT", "ACCEPT", "OVERTIME", "ACCEPT", "PHYSICAL", "ACCEPT");
 
     /**
-     * 题库 v3 的一份答案（可改的列表）：做过电子厂 / 没有不做的 / 上一份和底线都是 5000—6000 / 住在本测试城市 /
-     * 通勤 60 分钟内 / 30 岁 / 条件见上 / 住宿舍 / 随时到岗。没选外派 → 只会匹配到本测试城市的岗位。
+     * 题库 v4（D-79）的一份答案（可改的列表；方法名沿用 v3 时的叫法）：做过流水线普工 / 没有不做的 / 上一份和底线都是 5000—7000 /
+     * 住在本测试城市 / 通勤 60 分钟内 / 30 岁 / 条件见上 / 身体好 / 三天内到岗。没选外派 → 只会匹配到本测试城市的岗位。
      */
     static List<Map<String, Object>> v3Answers(String city) {
         List<Map<String, Object>> a = new ArrayList<>();
-        a.add(Map.of("seq", 1, "codes", List.of("ELECTRONICS")));
+        a.add(Map.of("seq", 1, "codes", List.of("GRP_LINE")));
         a.add(Map.of("seq", 2, "codes", List.of("NONE")));
-        a.add(Map.of("seq", 3, "code", "R5000_6000"));
-        a.add(Map.of("seq", 4, "code", "R5000_6000"));
+        a.add(Map.of("seq", 3, "code", "R5000_7000"));
+        a.add(Map.of("seq", 4, "code", "R5000_7000"));
         a.add(Map.of("seq", 5, "area", Map.of("province", "验收省", "city", city, "district", "验收区")));
         a.add(Map.of("seq", 6, "code", "WITHIN_60MIN"));
         a.add(Map.of("seq", 9, "number", 30));
         a.add(Map.of("seq", 10, "matrix", CONDITIONS_OK));
-        a.add(Map.of("seq", 11, "code", "DORM"));
+        a.add(Map.of("seq", 11, "code", "GOOD"));
         a.add(Map.of("seq", 12, "code", "ANYTIME"));
         return a;
     }

@@ -77,20 +77,18 @@ export default (h) => {
     await ui.fresh('mobile')
     await ui.goto('/r/' + channel)
     await ui.sleep(3000) // 启动页
-    await ui.click('已有账号？登录 / 注册') // 先登录再答题的老路径
+    await ui.clickSel('[data-testid="go-login"]') // 先登录再答题的老路径
     await ui.fill('手机号', phone)
     clearSmsLimits()
     await ui.click('获取验证码')
     await solveCaptcha()
     await ui.clickSel('.agree .van-checkbox')
-    await ui.click('登录 / 注册，开始找活')
-    await ui.see('专属服务')
-    await ui.click('开始 AI 问薪')
-    await ui.see('这次会给你找')
-    await ui.clickSel('.bottom-bar .van-button--primary')
+    await ui.clickSel('[data-testid="login-submit"]')
+    await ui.see('只推3个') // D-79：首页不再有「专属服务」标签，直接是四个模块
+    await ui.click('马上找工作')
     await h.answerQuiz()
-    await ui.click('看看有哪些活')
-    await ui.see('给你找到', 20000)
+    await ui.clickSel('[data-testid="quiz-next"]') // 看匹配结果
+    await ui.see(/给你匹配到|当前匹配到/, 20000)
     const userId = userIdOf(phone)
     if (!userId) throw new Error('库里没找到刚注册的求职者 ' + phone)
     return { phone, userId }

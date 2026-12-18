@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showDialog, showToast, type CascaderOption } from 'vant'
 import { errorMessage, isApiError, seekerApi, type MatrixChoice, type QuizOption, type QuizQuestion, type QuizView } from '@shitu/api-client'
-import { IconCheck, IconChevronRight, IconInbox, IconLock, IconMapPin, IconTriangleExclamationPoint } from '@shitu/ui-icons'
+import { IconCalendar, IconCheck, IconChevronRight, IconInbox, IconLock, IconMapPin, IconTriangleExclamationPoint } from '@shitu/ui-icons'
 import AppBar from '@/components/AppBar.vue'
 import { useMatchSession } from '@/composables/useMatchSession'
 import { useChannelStore } from '@/stores/channel'
@@ -11,8 +11,8 @@ import { CITY_COLUMNS, provinceOf } from '@/utils/cities'
 import {
   MATRIX_COLUMNS,
   NOTE_MAX,
-  TOWN_MAX,
-  answerTexts,
+  ageFromBirth,
+  birthYears,
   firstMissing,
   firstMissingGroup,
   groupIndexOf,
@@ -27,14 +27,18 @@ import {
 } from '@/utils/quiz'
 
 /**
- * S-12 / S-13 答题（C-302，D-65 题库 v3）：7 道大题，一屏一道；一道大题里的几行小题在同一屏依次出现
+ * S-12 / S-13 答题（C-302，题库 v4，D-79）：7 道大题，一屏一道；一道大题里的几行小题在同一屏依次出现
  * （前一行答完下一行才出来），追问小题按 config.showIf 决定出不出现。可返回修改。S-14 生成画像。
- * 题型：单选、多选（工种，有上限和互斥选项）、区域（省 / 市 / 区县点选 + 选填镇街）、数字（年龄）、
- * 矩阵（六项工作条件 接受 / 不接受 / 看情况，「看情况」在该行下面出追问小按钮）。
+ * 每道选择题最多 4 个选项，全部直接摆出来，没有「更多选项」。
+ * 题型：单选、多选（工种大类，有互斥选项）、区域（省 / 市 / 区县点选，不填镇街）、数字（年龄：选出生年月，自动换算）、
+ * 矩阵（四项工作条件 接受 / 不接受 / 看情况，「看情况」在该行下面出追问小按钮）。
  * 每一屏点「下一步」时本地检查并用大白话提示缺什么。游客也能答：答完看打码预览，登录后再看完整岗位。
  */
 const router = useRouter()
-const { match, profile, locked, appliedLock, lockText, isGuest } = useMatchSession()
+const route = useRoute()
+const { auth, match, profile, locked, appliedLock, lockText, isGuest } = useMatchSession()
+/** 从结果页「放宽要求」进来（D-78）：只改这一道题，改完直接重新匹配，不用把后面的题再点一遍 */
+const relax = computed(() => route.query.relax === '1')
 const channel = useChannelStore()
 
 const quiz = ref<QuizView | null>(null)
@@ -45,7 +49,9 @@ async function load() {
   loading.value = true
   loadError.value = ''
   try {
-    quiz.value = await match.loadQuiz()
+    // 介绍页取消后（D-78）由这里刷新档案（锁定态要是最新的）和邀请公司
+    const [, q] = await Promise.all([(isGuest.value ? channel.loadInfo() : auth.loadProfile()).catch(() => undefined), match.loadQuiz()])
+    quiz.value = q
     if (!quiz.value.questions.length) loadError.value = '题库暂未配置，请稍后再试'
   } catch (e) {
     loadError.value = errorMessage(e, '题目加载失败，请稍后重试')
@@ -89,15 +95,6 @@ function subHint(q: QuizQuestion): string {
   return ''
 }
 
-/** 已回答的其它大题（S-13「已回答 · 可返回修改」） */
-const answeredChips = computed(() =>
-  groups.value.flatMap((g, i) =>
-    i === step.value
-      ? []
-      : g.questions.filter(visible).flatMap((q) => answerTexts(q, answers.value[q.seq]).map((text) => ({ i, key: `${q.seq}-${text}`, text }))),
-  ),
-)
-
 // ---------- 单选 ----------
 function choose(q: QuizQuestion, opt: QuizOption) {
   if (opt.needRegion) {
@@ -138,7 +135,7 @@ function toggle(q: QuizQuestion, opt: QuizOption) {
   match.putAnswer(q.seq, next.length ? { codes: next } : null)
 }
 
-// ---------- 区域题：省 / 市 / 区县点选（数据用到时才加载）+ 选填镇 / 街道 ----------
+// ---------- 区域题：省 / 市 / 区县点选（数据用到时才加载）；不让填镇 / 街道（D-79） ----------
 const areaShow = ref(false)
 const areaLoading = ref(false)
 const areaOptions = shallowRef<CascaderOption[]>([])
@@ -173,17 +170,9 @@ function onAreaFinish({ selectedOptions }: { selectedOptions: CascaderOption[] }
   if (!q || !p?.text || !c?.text) return
   const last = selectedOptions[selectedOptions.length - 1]
   const code = String(last?.value ?? '')
-  const old = areaOf(q)
-  // 提交的是名称（后端比较时会忽略结尾的 省 / 市 / 区 / 县）；换了区县，原来填的镇街就不留了
-  match.putAnswer(q.seq, {
-    area: { province: p.text, city: c.text, district: (d ?? c).text ?? c.text, code, ...(old?.code === code && old.town ? { town: old.town } : {}) },
-  })
+  // 提交的是名称（后端比较时会忽略结尾的 省 / 市 / 区 / 县）
+  match.putAnswer(q.seq, { area: { province: p.text, city: c.text, district: (d ?? c).text ?? c.text, code } })
   void revealNext(q)
-}
-function setTown(q: QuizQuestion, v: string) {
-  const a = areaOf(q)
-  if (!a) return
-  match.putAnswer(q.seq, { area: { ...a, town: v.slice(0, TOWN_MAX) } })
 }
 
 // ---------- 数字题（年龄） ----------
@@ -211,13 +200,51 @@ function onNumInput(q: QuizQuestion, v: string) {
   const { min, max } = numberRange(q)
   match.putAnswer(q.seq, t && Number.isInteger(n) && n >= min && n <= max ? { number: n } : null)
 }
-function bump(q: QuizQuestion, d: number) {
+
+// ---------- 生日（年龄题 config.input = BIRTH_YM）：选出生的年和月，自动换算成年龄；提交的只有年龄 ----------
+const isBirth = (q: QuizQuestion) => q.questionType === 'NUMBER' && q.config?.input === 'BIRTH_YM'
+const birthShow = ref(false)
+const birthQ = ref<QuizQuestion | null>(null)
+const birthValue = ref<string[]>([])
+const birthColumns = computed(() => {
+  const q = birthQ.value
+  const { min, max } = q ? numberRange(q) : { min: 18, max: 60 }
+  return [
+    birthYears(min, max).map((y) => ({ text: `${y} 年`, value: String(y) })),
+    Array.from({ length: 12 }, (_, i) => ({ text: `${i + 1} 月`, value: String(i + 1) })),
+  ]
+})
+function openBirth(q: QuizQuestion) {
+  birthQ.value = q
+  const cur = answers.value[q.seq]?.birth
+  // 没选过：先停在 30 岁上下，往上往下滑都不远
+  birthValue.value = cur ? cur.split('-').map((x) => String(Number(x))) : [String(new Date().getFullYear() - 30), '1']
+  birthShow.value = true
+}
+function onBirthConfirm({ selectedValues }: { selectedValues: Array<string | number> }) {
+  birthShow.value = false
+  const q = birthQ.value
+  const y = Number(selectedValues[0])
+  const m = Number(selectedValues[1])
+  if (!q || !y || !m) return
+  const age = ageFromBirth(y, m)
   const { min, max } = numberRange(q)
-  const cur = numText[q.seq] ? Number(numText[q.seq]) : 25 - d
-  onNumInput(q, String(Math.min(max, Math.max(min, cur + d))))
+  if (age < min || age > max) {
+    match.putAnswer(q.seq, null)
+    showToast(age < min ? `要年满 ${min} 岁才能找工作` : `目前只能帮 ${max} 岁以内的朋友找工作`)
+    return
+  }
+  match.putAnswer(q.seq, { number: age, birth: `${y}-${String(m).padStart(2, '0')}` })
+}
+function birthText(q: QuizQuestion): string {
+  const a = answers.value[q.seq]
+  if (a?.number == null) return ''
+  if (!a.birth) return `${a.number} 岁`
+  const [y, m] = a.birth.split('-')
+  return `${y} 年 ${Number(m)} 月 · ${a.number} 岁`
 }
 
-// ---------- 矩阵题（六项工作条件 接受 / 不接受 / 看情况；「看情况」出追问小按钮） ----------
+// ---------- 矩阵题（工作条件 接受 / 不接受 / 看情况；「看情况」出追问小按钮） ----------
 function pickCell(q: QuizQuestion, rowCode: string, v: MatrixChoice) {
   const cur = answers.value[q.seq] ?? {}
   const matrix = { ...(cur.matrix ?? {}), [rowCode]: v }
@@ -241,7 +268,7 @@ function toTop() {
 }
 /** 这一屏缺什么就提示什么，并滚到那一行 */
 function warnMissing(q: QuizQuestion) {
-  showToast((q.questionType === 'NUMBER' && numError(q)) || missingHint(q, answers.value[q.seq]))
+  showToast((q.questionType === 'NUMBER' && !isBirth(q) && numError(q)) || missingHint(q, answers.value[q.seq]))
   void nextTick(() => document.getElementById(`qb-${q.seq}`)?.scrollIntoView({ block: 'start' }))
 }
 function next() {
@@ -251,7 +278,7 @@ function next() {
     warnMissing(miss)
     return
   }
-  if (isLast.value) {
+  if (isLast.value || relax.value) {
     void submit()
     return
   }
@@ -358,6 +385,7 @@ const inconsistencies = computed(() => {
   if (last >= 0 && floor - last >= 2) {
     out.push({ key: `salary:${last}:${floor}`, field: 'salary_floor', message: '你要的最低工资比上一份高出不少，能找到的岗位可能会少一些。是不是选对了？' })
   }
+  // 旧题库（v3）才有「住哪儿」这道题
   if (codeOf('commute') === 'WITHIN_30MIN' && codeOf('living_plan') === 'DORM') {
     out.push({ key: 'commute-dorm', field: 'living_plan', message: '你选了路上 30 分钟以内，又选了住厂里宿舍。住宿舍的话离家远近就不要紧了，我们按住宿舍给你找，可以吗？' })
   }
@@ -415,7 +443,7 @@ async function submit() {
     analyzing.value = false
     if (isApiError(e, 'LC_4003')) {
       try {
-        await showConfirmDialog({ title: '暂不能重新找活', message: e.message, confirmButtonText: '查看我的报名', cancelButtonText: '回首页' })
+        await showConfirmDialog({ title: '暂不能重新找工作', message: e.message, confirmButtonText: '查看我的报名', cancelButtonText: '回首页' })
         void router.replace('/reports')
       } catch {
         void router.replace('/')
@@ -436,7 +464,7 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
 
     <div v-if="locked" class="state-block">
       <IconLock :size="48" :stroke-width="1.5" />
-      <div class="state-block-t">暂不能重新找活</div>
+      <div class="state-block-t">暂不能重新找工作</div>
       <div class="state-block-d">{{ lockText }}</div>
       <van-button v-if="appliedLock" type="primary" @click="router.replace('/reports')">查看我的报名</van-button>
       <van-button v-else type="primary" @click="router.replace('/')">返回首页</van-button>
@@ -451,19 +479,30 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
 
     <template v-else-if="group">
       <div class="pad">
-        <div class="prog-t"><b>第 {{ step + 1 }} 题 / 共 {{ total }} 题</b></div>
-        <div class="bar prog" role="progressbar" aria-valuemin="0" :aria-valuemax="total" :aria-valuenow="step + 1">
+        <div class="bar prog" role="progressbar" aria-label="答题进度" aria-valuemin="0" :aria-valuemax="total" :aria-valuenow="step + 1" data-testid="quiz-progress" :data-step="step + 1">
           <i class="sig" :style="{ width: ((step + 1) / total) * 100 + '%' }"></i>
         </div>
+        <p class="lead">{{ relax ? '改好这一条，马上按新要求重新匹配' : '请回答下面几个问题，以便为你做更精准的匹配' }}</p>
 
         <section v-for="(q, qi) in shown" :id="`qb-${q.seq}`" :key="q.seq" class="qblock" :data-testid="`q-${q.profileField}`">
           <component :is="qi === 0 ? 'h1' : 'h2'" class="stem">{{ q.stem }}</component>
           <p v-if="subHint(q)" class="stem-d">{{ subHint(q) }}</p>
 
-          <!-- 数字题：大输入框 + 加减按钮 -->
-          <div v-if="q.questionType === 'NUMBER'" class="num">
+          <!-- 生日：点开选 年 / 月，选好后显示年月和换算出来的年龄 -->
+          <div v-if="isBirth(q)" class="opts">
+            <button type="button" class="qopt area-btn" :class="{ sel: answers[q.seq]?.number != null }" data-testid="birth-open" @click="openBirth(q)">
+              <IconCalendar :size="20" />
+              <span class="flex1">
+                {{ birthText(q) || '点这里选出生的年和月' }}
+                <span v-if="answers[q.seq]?.number != null" class="sub">点一下可以重新选</span>
+              </span>
+              <IconChevronRight :size="20" />
+            </button>
+          </div>
+
+          <!-- 数字题（旧题库的年龄）：只有一个大输入框 -->
+          <div v-else-if="q.questionType === 'NUMBER'" class="num">
             <div class="num-row">
-              <button type="button" class="num-btn" aria-label="减一" :disabled="!!numText[q.seq] && Number(numText[q.seq]) <= numberRange(q).min" @click="bump(q, -1)">−</button>
               <label class="num-box" :class="{ err: !!numError(q) }">
                 <input
                   :value="numText[q.seq]"
@@ -478,7 +517,6 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
                 />
                 <span v-if="numberRange(q).unit" class="num-unit">{{ numberRange(q).unit }}</span>
               </label>
-              <button type="button" class="num-btn" aria-label="加一" :disabled="!!numText[q.seq] && Number(numText[q.seq]) >= numberRange(q).max" @click="bump(q, 1)">+</button>
             </div>
             <p class="num-tip" :class="{ err: !!numError(q) }">{{ numError(q) || `填 ${numberRange(q).min}–${numberRange(q).max} ${numberRange(q).unit}之间的数` }}</p>
           </div>
@@ -530,7 +568,7 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
             </div>
           </div>
 
-          <!-- 区域题：点开选 省 / 市 / 区县；选好后可以再填镇 / 街道（可不填） -->
+          <!-- 区域题：点开选 省 / 市 / 区县 -->
           <div v-else-if="q.questionType === 'AREA'" class="opts">
             <button type="button" class="qopt area-btn" :class="{ sel: !!areaOf(q) }" data-testid="area-open" @click="openArea(q)">
               <IconMapPin :size="20" />
@@ -541,16 +579,6 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
               <van-loading v-if="areaLoading" size="18" />
               <IconChevronRight v-else :size="20" />
             </button>
-            <van-field
-              v-if="areaOf(q)"
-              :model-value="areaOf(q)?.town ?? ''"
-              class="town"
-              placeholder="镇 / 街道，可以不填"
-              :maxlength="TOWN_MAX"
-              :border="false"
-              clearable
-              @update:model-value="(v: string) => setTown(q, v)"
-            />
           </div>
 
           <!-- 多选：单列大按钮 -->
@@ -595,21 +623,14 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
           </div>
         </section>
 
-        <section v-if="answeredChips.length" class="acard answered">
-          <div class="acard-hd"><h4>已回答</h4><span class="t-xs">点击可返回修改</span></div>
-          <div class="ans">
-            <button v-for="c in answeredChips" :key="c.key" type="button" class="chip-tap" @click="jump(c.i)">
-              <span class="chip"><IconCheck :size="12" :stroke-width="2.5" />{{ c.text }}</span>
-            </button>
-          </div>
-        </section>
         <div class="bottom-bar-gap"></div>
       </div>
 
       <div class="bottom-bar row">
-        <van-button size="large" class="prev" data-testid="quiz-prev" :disabled="step === 0" @click="prev">上一步</van-button>
+        <van-button v-if="relax" size="large" class="prev" @click="router.back()">不改了</van-button>
+        <van-button v-else size="large" class="prev" data-testid="quiz-prev" :disabled="step === 0" @click="prev">上一步</van-button>
         <van-button type="primary" size="large" class="next" data-testid="quiz-next" @click="next">
-          {{ isLast ? '看看有哪些活' : '下一步' }}
+          {{ relax ? '按新要求重新匹配' : isLast ? '看匹配结果' : '下一步' }}
         </van-button>
       </div>
     </template>
@@ -629,6 +650,11 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
       <div class="page-bottom-gap"></div>
     </van-popup>
 
+    <van-popup v-model:show="birthShow" round position="bottom" teleport="body" :close-on-popstate="true">
+      <van-picker v-model="birthValue" class="birth-pick" title="你的生日" :columns="birthColumns" confirm-button-text="选好了" :option-height="48" @confirm="onBirthConfirm" @cancel="birthShow = false" />
+      <div class="page-bottom-gap"></div>
+    </van-popup>
+
     <van-popup v-model:show="cityShow" round position="bottom" teleport="body" :close-on-popstate="true">
       <van-picker v-model="cityValues" title="选择你想去的城市" :columns="CITY_COLUMNS" @confirm="onCityConfirm" @cancel="cityShow = false">
         <template #columns-top>
@@ -642,7 +668,7 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
       <div v-if="analyzing" class="analyzing" role="status" aria-live="polite">
         <div class="acard">
         <van-loading size="32" class="a-spin" />
-        <div class="a-t">正在帮你找活…</div>
+        <div class="a-t">正在为你匹配岗位…</div>
         <p class="a-d">正在{{ scopeName || '你能报的岗位' }}里挑条件对得上的</p>
         <ul class="a-steps">
           <li v-for="(t, i) in phases" :key="i" :class="{ done: i < phase, now: i === phase }">
@@ -659,9 +685,8 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
 
 <style scoped>
 .quiz { min-height: 100vh; }
-.prog-t { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); font-size: var(--font-size-aux); color: var(--text-3); }
-.prog-t b { font-size: var(--font-size-body); font-weight: var(--font-weight-medium); color: var(--text-1); }
-.prog { height: 4px; margin-top: var(--space-2); background: var(--border); }
+.prog { height: 6px; background: var(--border); }
+.lead { margin-top: var(--space-3); font-size: var(--font-size-body); line-height: 22px; color: var(--text-2); }
 /* 一屏里的几行小题：第二行起上面留一条分隔线；滚动定位时让开顶栏 */
 .qblock { margin-top: var(--space-6); scroll-margin-top: calc(var(--van-nav-bar-height) + env(safe-area-inset-top) + var(--space-3)); }
 .qblock + .qblock { padding-top: var(--space-5); border-top: 1px solid var(--divider); }
@@ -672,19 +697,13 @@ const progress = computed(() => Math.min(100, Math.round((phase.value / phases.v
 .qopt.sel .sub { color: var(--primary-text); }
 .area-btn > svg { color: var(--text-3); }
 .area-btn.sel > svg { color: var(--primary); }
-.town { min-height: 52px; padding: var(--space-3) var(--space-4); align-items: center; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg-card); font-size: var(--font-size-section); }
-.answered { margin-top: var(--space-6); }
-.answered .acard-hd { margin-bottom: 0; }
-.ans { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
-.ans .chip { text-align: left; }
+.birth-pick :deep(.van-picker-column__item) { font-size: var(--font-size-title); }
+.birth-pick :deep(.van-picker__confirm) { min-width: 72px; font-size: var(--font-size-section); font-weight: var(--font-weight-semibold); }
 .bottom-bar { gap: var(--space-3); }
 .prev { flex: 1; }
 .next { flex: 2; }
 .num { margin-top: var(--space-6); }
 .num-row { display: flex; align-items: stretch; gap: var(--space-3); }
-.num-btn { flex: none; width: 64px; min-height: 64px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg-card); font-size: 28px; line-height: 1; color: var(--text-1); }
-.num-btn:active { background: var(--bg-hover); }
-.num-btn:disabled { opacity: .45; }
 .num-box { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 64px; border: 1px solid var(--primary); border-radius: var(--radius-card); background: var(--bg-card); }
 .num-box.err { border-color: var(--danger-text, var(--warning-text)); }
 .num-in { width: 4.5em; min-width: 0; border: 0; background: none; text-align: center; font-size: 32px; font-weight: var(--font-weight-semibold); line-height: 40px; color: var(--text-1); }
